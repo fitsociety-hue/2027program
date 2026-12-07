@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="강동어울림복지관">
+  <rect width="64" height="64" rx="16" fill="#2F62B8"/>
+  <circle cx="23" cy="24" r="6" fill="#DCE8F8"/>
+  <circle cx="41" cy="24" r="6" fill="#F4B183"/>
+  <path d="M13 46c1.5-8 7.5-12 13-12 3.2 0 5.5 1.2 6 3 .5-1.8 2.8-3 6-3 5.5 0 11.5 4 13 12" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

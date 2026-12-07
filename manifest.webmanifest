@@ -1,0 +1,15 @@
+{
+  "name": "어울림 프로그램 안내 — 강동어울림복지관 2027",
+  "short_name": "어울림 2027",
+  "description": "강동어울림복지관 2027년 프로그램 안내 및 참여 희망 신청",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F9FBFE",
+  "theme_color": "#2F62B8",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "assets/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/img/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

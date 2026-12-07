@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#EEF4FC"/>
+      <stop offset="100%" stop-color="#DCE8F8"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="480" rx="36" fill="url(#bg)"/>
+  <circle cx="150" cy="120" r="90" fill="#FFFFFF" fill-opacity=".6"/>
+  <circle cx="590" cy="110" r="72" fill="#F4B183" fill-opacity=".24"/>
+  <ellipse cx="360" cy="402" rx="285" ry="26" fill="#BCD2F1" fill-opacity=".55"/>
+
+  <!-- Person 1: Child with art board -->
+  <g transform="translate(115,215)">
+    <circle cx="48" cy="36" r="24" fill="#F4B183" fill-opacity=".75"/>
+    <path d="M24 34c2-16 14-24 24-24s22 8 24 24c-6-6-15-9-24-9s-18 3-24 9Z" fill="#254F96"/>
+    <rect x="24" y="66" width="48" height="68" rx="22" fill="#4677C8"/>
+    <rect x="64" y="76" width="42" height="34" rx="6" fill="#FFFFFF" stroke="#2F62B8" stroke-width="3"/>
+    <circle cx="78" cy="91" r="5" fill="#F4B183"/>
+    <path d="M74 103l9-8 8 6 7-5" fill="none" stroke="#2F62B8" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M38 134v44M58 134v44" stroke="#1D3E75" stroke-width="11" stroke-linecap="round"/>
+  </g>
+
+  <!-- Person 2: Wheelchair user -->
+  <g transform="translate(245,172)">
+    <circle cx="62" cy="42" r="26" fill="#F4B183" fill-opacity=".78"/>
+    <path d="M36 40c2-18 15-26 26-26s24 8 26 26c-8-6-17-9-26-9s-18 3-26 9Z" fill="#1D3E75"/>
+    <path d="M36 74h52c10 0 18 8 18 18v44H36V74Z" fill="#2F62B8"/>
+    <path d="M88 112h40c7 0 12 5 12 12v44" fill="none" stroke="#1D3E75" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="62" cy="176" r="44" fill="#FFFFFF" stroke="#2F62B8" stroke-width="8"/>
+    <circle cx="62" cy="176" r="16" fill="#DCE8F8" stroke="#2F62B8" stroke-width="4"/>
+    <circle cx="144" cy="204" r="14" fill="#FFFFFF" stroke="#2F62B8" stroke-width="5"/>
+  </g>
+
+  <!-- Person 3: White cane user -->
+  <g transform="translate(420,145)">
+    <circle cx="54" cy="40" r="25" fill="#F4B183" fill-opacity=".75"/>
+    <path d="M29 38c2-17 14-25 25-25s23 8 25 25c-8-5-16-8-25-8s-17 3-25 8Z" fill="#254F96"/>
+    <rect x="26" y="72" width="56" height="92" rx="24" fill="#6994D8"/>
+    <path d="M40 164v72M68 164v72" stroke="#1D3E75" stroke-width="12" stroke-linecap="round"/>
+    <path d="M78 122l64 114" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+    <path d="M132 218l10 18" stroke="#B42318" stroke-width="6" stroke-linecap="round"/>
+  </g>
+
+  <!-- Person 4: Senior smiling & waving -->
+  <g transform="translate(545,165)">
+    <circle cx="48" cy="40" r="25" fill="#F4B183" fill-opacity=".72"/>
+    <path d="M23 38c2-17 14-25 25-25s23 8 25 25c-7-5-16-8-25-8s-18 3-25 8Z" fill="#DCE8F8"/>
+    <rect x="20" y="72" width="56" height="86" rx="24" fill="#2F62B8"/>
+    <path d="M72 95c16-8 24-22 24-36" fill="none" stroke="#2F62B8" stroke-width="12" stroke-linecap="round"/>
+    <path d="M35 158v64M61 158v64" stroke="#1D3E75" stroke-width="11" stroke-linecap="round"/>
+  </g>
+
+  <!-- Floating friendly shapes -->
+  <g fill="none" stroke="#2F62B8" stroke-width="3" stroke-linecap="round" opacity=".5">
+    <path d="M210 95l6-12 6 12-12-6h12"/>
+    <circle cx="515" cy="92" r="8"/>
+  </g>
+</svg>

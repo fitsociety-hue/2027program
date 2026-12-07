@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>프로그램 상세 · 강동어울림복지관 2027</title>
+  <meta name="description" content="강동어울림복지관 2027년 프로그램 상세 안내 및 참여 희망 신청">
+  <meta property="og:title" content="어울림 프로그램 안내 · 강동어울림복지관 2027">
+  <meta property="og:image" content="assets/img/og-image.png">
+  <meta name="theme-color" content="#2F62B8">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-4Regular.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-7Bold.woff2">
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+  <link rel="stylesheet" href="assets/css/pages.css">
+  <link rel="stylesheet" href="assets/css/a11y.css">
+</head>
+<body class="page-bg has-cta">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+
+  <div id="site-notice" class="notice-bar" role="region" aria-label="공지사항" hidden>
+    <div class="container">
+      <svg aria-hidden="true"><use href="assets/img/icons.svg#i-megaphone"></use></svg>
+      <span id="site-notice-text"></span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="index.html" aria-label="강동어울림복지관 2027 프로그램 안내 홈">
+        <img class="brand__mark" src="favicon.svg" alt="" width="36" height="36">
+        <span class="brand__text">
+          <span class="brand__org">강동어울림복지관</span>
+          <span class="brand__name">2027 프로그램 안내</span>
+        </span>
+      </a>
+      <nav class="gnb" aria-label="주 메뉴">
+        <ul class="gnb__list">
+          <li><a class="gnb__link" href="programs.html">프로그램 찾기</a></li>
+          <li><a class="gnb__link" href="index.html#how-to-apply">신청 방법</a></li>
+          <li><a class="gnb__link" href="accessibility.html">이용 도움말</a></li>
+          <li><a class="gnb__link" href="#footer-contact">문의</a></li>
+        </ul>
+      </nav>
+      <div class="header-tools" role="group" aria-label="화면 보기 설정">
+        <button type="button" class="icon-btn" data-a11y-action="font-cycle" aria-label="글자 크기 바꾸기">
+          <span class="fs-ctl" aria-hidden="true"><span class="fs-ctl__small">가</span><span class="fs-ctl__big">가+</span></span>
+        </button>
+        <button type="button" class="icon-btn" data-a11y-action="contrast" aria-pressed="false" aria-label="고대비 화면 켜기 또는 끄기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-contrast"></use></svg>
+        </button>
+        <button type="button" class="icon-btn tool-desktop" data-a11y-action="transparency" aria-pressed="false" aria-label="투명 효과 끄기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-drop"></use></svg>
+        </button>
+        <button type="button" class="icon-btn menu-btn tool-mobile" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-menu" aria-label="메뉴 열기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-menu"></use></svg>
+        </button>
+      </div>
+    </div>
+    <div id="mobile-menu" class="mobile-menu" hidden>
+      <div class="container">
+        <ul class="mobile-menu__list">
+          <li><a class="mobile-menu__link" href="index.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-home"></use></svg>홈</a></li>
+          <li><a class="mobile-menu__link" href="programs.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-search"></use></svg>프로그램 찾기</a></li>
+          <li><a class="mobile-menu__link" href="accessibility.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-help"></use></svg>접근성 · 이용 도움말</a></li>
+          <li><a class="mobile-menu__link" href="privacy.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-lock"></use></svg>개인정보 처리 안내</a></li>
+        </ul>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="detail-top">
+      <a class="btn btn--ghost btn--sm" href="programs.html">
+        <svg aria-hidden="true"><use href="assets/img/icons.svg#i-arrow-left"></use></svg>
+        목록으로
+      </a>
+      <button type="button" class="btn btn--secondary btn--sm" id="share-btn">
+        <svg aria-hidden="true"><use href="assets/img/icons.svg#i-share"></use></svg>
+        공유하기
+      </button>
+    </div>
+
+    <div id="detail-main" aria-live="polite">
+      <div class="detail-hero skeleton-card" aria-hidden="true">
+        <div class="skeleton skeleton--thumb"></div>
+        <div class="detail-hero__body">
+          <span class="skeleton skeleton--line skeleton--w40"></span>
+          <span class="skeleton skeleton--line skeleton--w90"></span>
+          <span class="skeleton skeleton--line skeleton--w70"></span>
+        </div>
+      </div>
+    </div>
+
+    <section id="related-section" class="section" aria-labelledby="related-heading" hidden>
+      <div class="section__head">
+        <h2 id="related-heading" class="section__title">비슷한 프로그램</h2>
+      </div>
+      <ul id="related-grid" class="card-grid"></ul>
+    </section>
+  </main>
+
+  <div id="mobile-cta" class="cta-bar" hidden></div>
+
+  <footer id="footer-contact" class="site-footer">
+    <div class="container site-footer__inner">
+      <div style="display:grid;gap:var(--space-3)">
+        <div class="site-footer__brand">
+          <img src="favicon.svg" alt="" width="36" height="36">
+          <span>강동어울림복지관</span>
+        </div>
+        <address class="site-footer__info">
+          <div><dt>주소</dt><dd data-org-address>서울특별시 강동구 올림픽로 741</dd></div>
+          <div><dt>대표전화</dt><dd><a href="tel:024780741" data-org-phone>02-478-0741</a></dd></div>
+          <div><dt>운영시간</dt><dd data-org-hours>평일 09:00~18:00 (주말·공휴일 휴관)</dd></div>
+        </address>
+      </div>
+      <div>
+        <ul class="site-footer__links">
+          <li><a href="programs.html">프로그램 찾기</a></li>
+          <li><a href="privacy.html">개인정보 처리 안내</a></li>
+          <li><a href="accessibility.html">접근성 · 이용 도움말</a></li>
+          <li><a id="staff-login-link" href="#" target="_blank" rel="noopener noreferrer" hidden>직원 로그인</a></li>
+        </ul>
+      </div>
+      <p class="site-footer__copy">© 2027 강동어울림복지관. 모든 권리 보유.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="assets/js/pages/program.js"></script>
+</body>
+</html>

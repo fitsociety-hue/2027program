@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200">
+  <rect width="960" height="200" rx="28" fill="#EEF4FC"/>
+  <!-- Step 1: Search -->
+  <g transform="translate(110,44)">
+    <circle cx="56" cy="56" r="52" fill="#FFFFFF" stroke="#BCD2F1" stroke-width="3"/>
+    <circle cx="50" cy="50" r="20" fill="#DCE8F8" stroke="#2F62B8" stroke-width="4"/>
+    <path d="m65 65 16 16" stroke="#2F62B8" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <path d="M260 100h120m-14-12 14 12-14 12" fill="none" stroke="#6994D8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Step 2: Apply Form -->
+  <g transform="translate(424,44)">
+    <circle cx="56" cy="56" r="52" fill="#FFFFFF" stroke="#BCD2F1" stroke-width="3"/>
+    <rect x="34" y="28" width="44" height="56" rx="8" fill="#DCE8F8" stroke="#2F62B8" stroke-width="3.5"/>
+    <path d="M44 46h24M44 58h24M44 70h14" stroke="#2F62B8" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="72" cy="70" r="9" fill="#F4B183"/>
+  </g>
+  <path d="M574 100h120m-14-12 14 12-14 12" fill="none" stroke="#6994D8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Step 3: Staff Contact -->
+  <g transform="translate(738,44)">
+    <circle cx="56" cy="56" r="52" fill="#FFFFFF" stroke="#BCD2F1" stroke-width="3"/>
+    <path d="M40 36h9l4 12-6 4a26 26 0 0 0 16 16l4-6 12 4v9a4 4 0 0 1-4 4A38 38 0 0 1 36 40a4 4 0 0 1 4-4Z" fill="#DCE8F8" stroke="#2F62B8" stroke-width="3.5" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -1,0 +1,86 @@
+/* =========================================================
+   a11y.css — 고대비 · 투명 효과 끄기 · 강제 색상 모드
+   ========================================================= */
+
+/* 투명 효과 끄기 (+ 고대비 모드에서도 적용) */
+:root[data-transparency="off"] .glass,
+:root[data-transparency="off"] .site-header,
+:root[data-transparency="off"] .cta-bar,
+:root[data-transparency="off"] dialog.sheet,
+:root[data-contrast="high"] .glass,
+:root[data-contrast="high"] .site-header,
+:root[data-contrast="high"] .cta-bar,
+:root[data-contrast="high"] dialog.sheet {
+  background: #FFFFFF;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-transparency="off"] .pcard { background: #FFFFFF; }
+:root[data-transparency="off"] .glass--grain::after { display: none; }
+
+/* 고대비 */
+:root[data-contrast="high"] {
+  --text-strong: #000000;
+  --text-body:   #000000;
+  --text-muted:  #1B2330;
+  --text-link:   #0035A0;
+  --blue-600:    #0040B0;
+  --blue-700:    #00307F;
+  --blue-800:    #002461;
+  --border:      #2B3442;
+  --border-strong: #000000;
+  --surface-card: #FFFFFF;
+  --success-600: #0B5A33;
+  --warning-700: #6B3E00;
+  --danger-600:  #9A1A10;
+  --neutral-600: #2B3442;
+  --focus-ring:  0 0 0 3px #FFFFFF, 0 0 0 7px #000000;
+}
+:root[data-contrast="high"] body,
+:root[data-contrast="high"] .page-bg { background: #FFFFFF; }
+:root[data-contrast="high"] :focus-visible { outline: 4px solid #000; outline-offset: 3px; }
+:root[data-contrast="high"] a { text-decoration: underline; text-decoration-thickness: 2px; }
+:root[data-contrast="high"] .pcard__title a,
+:root[data-contrast="high"] .btn,
+:root[data-contrast="high"] .chip,
+:root[data-contrast="high"] .gnb__link,
+:root[data-contrast="high"] .brand { text-decoration: none; }
+:root[data-contrast="high"] .glass,
+:root[data-contrast="high"] .pcard,
+:root[data-contrast="high"] .state-box,
+:root[data-contrast="high"] .callout,
+:root[data-contrast="high"] .disclosure { border: 2px solid #000; box-shadow: none; }
+:root[data-contrast="high"] .site-header { border-bottom: 2px solid #000; }
+:root[data-contrast="high"] .cta-bar { border-top: 2px solid #000; }
+:root[data-contrast="high"] .chip,
+:root[data-contrast="high"] .choice,
+:root[data-contrast="high"] .input,
+:root[data-contrast="high"] .select,
+:root[data-contrast="high"] .textarea,
+:root[data-contrast="high"] .btn--secondary { border: 2px solid #000; }
+:root[data-contrast="high"] .badge { border: 2px solid currentColor; background: #FFFFFF; }
+:root[data-contrast="high"] .btn--primary { background: #00307F; box-shadow: none; }
+:root[data-contrast="high"] .btn--tel { background: #FFFFFF; color: #0B5A33; border: 2px solid #0B5A33; }
+:root[data-contrast="high"] .chip[aria-pressed="true"],
+:root[data-contrast="high"] .chip[aria-checked="true"] { background: #00307F; border-color: #00307F; color: #fff; }
+:root[data-contrast="high"] .pcard__thumb img,
+:root[data-contrast="high"] .hero__art { filter: saturate(.6) contrast(1.15); }
+:root[data-contrast="high"] .notice-bar { background: #000; }
+:root[data-contrast="high"] .site-footer { background: #000; }
+:root[data-contrast="high"] .skeleton { background: #E5E7EB; animation: none; }
+:root[data-contrast="high"] .muted,
+:root[data-contrast="high"] .field__hint { color: #1B2330; }
+
+/* Windows 고대비 등 강제 색상 모드 */
+@media (forced-colors: active) {
+  .badge, .chip, .btn, .pcard, .choice, .icon-btn[aria-pressed="true"] { border: 2px solid CanvasText; }
+  .chip[aria-pressed="true"], .chip[aria-checked="true"], .icon-btn[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .stepper__item { border: 1px solid CanvasText; }
+  .stepper__item.is-done, .stepper__item[aria-current="step"] { background: Highlight; }
+  .choice input:checked { background: Highlight; }
+  .switch__track { border: 1px solid CanvasText; }
+}

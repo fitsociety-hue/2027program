@@ -1,0 +1,202 @@
+/**
+ * api.js — GAS 공개 API 클라이언트 + SWR(localStorage) 캐시 + 폴백 메타
+ * 개인정보는 절대 localStorage에 저장하지 않으며, 공개 프로그램/메타 데이터만 캐시합니다.
+ */
+import { CONFIG } from './config.js';
+
+const KEY_PROGRAMS = 'awl.programs.v1';
+const KEY_META = 'awl.meta.v1';
+
+let fallbackMetaPromise = null;
+let inflightPrograms = null;
+let inflightMeta = null;
+
+function readCache(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (Date.now() - (parsed.savedAt || 0) > CONFIG.CACHE_MAX_AGE_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...value, savedAt: Date.now() }));
+  } catch {
+    // 스토리지 가득 참/프라이빗 모드 무시
+  }
+}
+
+async function request(url, init = {}, { timeout = 15000, retries = 1 } = {}) {
+  let lastErr;
+  for (let i = 0; i <= retries; i++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    try {
+      const res = await fetch(url, { redirect: 'follow', ...init, signal: ctrl.signal });
+      const text = await res.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw Object.assign(new Error('서버 응답을 읽을 수 없습니다.'), { code: 'BAD_RESPONSE' });
+      }
+      if (!json || json.ok !== true) {
+        const msg = (json && json.error && json.error.message) || '요청을 처리하지 못했어요.';
+        const code = (json && json.error && json.error.code) || 'SERVER';
+        throw Object.assign(new Error(msg), { code });
+      }
+      return json.data;
+    } catch (err) {
+      lastErr = err;
+      // 서버가 명시한 비즈니스 오류는 재시도하지 않음
+      if (i === retries || (err && err.code && err.code !== 'SERVER')) {
+        throw err;
+      }
+      await new Promise(r => setTimeout(r, 800 * (i + 1)));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr;
+}
+
+/** 로컬 폴백 메타(API 장애 시에도 UI가 깨지지 않도록) */
+export async function loadFallbackMeta() {
+  if (!fallbackMetaPromise) {
+    fallbackMetaPromise = fetch('data/fallback-meta.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return fallbackMetaPromise;
+}
+
+/** 공개 메타 정보 가져오기 (SWR) */
+export async function getMeta({ onUpdate, force = false } = {}) {
+  const cached = readCache(KEY_META);
+  const fallback = await loadFallbackMeta();
+  const initial = (cached && cached.data) || fallback;
+
+  const isFresh = cached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
+  if (!force && isFresh && initial) return initial;
+
+  const fetcher = () => {
+    if (!inflightMeta) {
+      inflightMeta = request(`${CONFIG.API_BASE}?action=meta`, {}, { timeout: 12000, retries: 1 })
+        .then(data => {
+          const merged = { ...(fallback || {}), ...(data || {}) };
+          writeCache(KEY_META, { data: merged });
+          return merged;
+        })
+        .finally(() => { inflightMeta = null; });
+    }
+    return inflightMeta;
+  };
+
+  if (initial && !force) {
+    fetcher().then(fresh => { if (fresh && onUpdate) onUpdate(fresh); }).catch(() => {});
+    return initial;
+  }
+
+  try {
+    return await fetcher();
+  } catch {
+    return initial;
+  }
+}
+
+/**
+ * 전체 공개 프로그램 목록 가져오기 (SWR + 버전 체크)
+ * 캐시가 있으면 즉시 반환하고, 백그라운드에서 최신 버전을 확인해 onUpdate 호출
+ */
+export async function getPrograms({ onUpdate, force = false } = {}) {
+  const cached = readCache(KEY_PROGRAMS);
+  const hasCached = !!(cached && Array.isArray(cached.programs));
+  const isFresh = hasCached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
+
+  if (!force && isFresh) {
+    return { programs: cached.programs, version: cached.version || 0, fromCache: true };
+  }
+
+  const fetchLatest = () => {
+    if (!inflightPrograms) {
+      const v = force ? 0 : (cached && cached.version ? cached.version : 0);
+      inflightPrograms = request(`${CONFIG.API_BASE}?action=programs&v=${v}`, {}, { timeout: 15000, retries: 1 })
+        .then(data => {
+          if (data && data.notModified && hasCached) {
+            writeCache(KEY_PROGRAMS, { version: cached.version, programs: cached.programs });
+            return { programs: cached.programs, version: cached.version, fromCache: true, notModified: true };
+          }
+          const list = Array.isArray(data && data.programs) ? data.programs : [];
+          const ver = Number(data && data.version) || 0;
+          writeCache(KEY_PROGRAMS, { version: ver, programs: list });
+          return { programs: list, version: ver, fromCache: false };
+        })
+        .finally(() => { inflightPrograms = null; });
+    }
+    return inflightPrograms;
+  };
+
+  if (hasCached && !force) {
+    fetchLatest()
+      .then(res => {
+        if (res && !res.notModified && onUpdate) onUpdate(res);
+      })
+      .catch(() => {});
+    return { programs: cached.programs, version: cached.version || 0, fromCache: true };
+  }
+
+  return await fetchLatest();
+}
+
+/** 단건 프로그램 조회 (캐시 우선 확인 후 서버 조회) */
+export async function getProgramById(id, { onUpdate } = {}) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw Object.assign(new Error('프로그램 정보가 없어요.'), { code: 'NOT_FOUND' });
+
+  const cached = readCache(KEY_PROGRAMS);
+  const hit = cached && Array.isArray(cached.programs)
+    ? cached.programs.find(p => p.id === cleanId)
+    : null;
+
+  const fetchOne = () => request(`${CONFIG.API_BASE}?action=program&id=${encodeURIComponent(cleanId)}`, {}, { timeout: 15000, retries: 1 });
+
+  if (hit) {
+    fetchOne()
+      .then(fresh => { if (fresh && onUpdate) onUpdate(fresh); })
+      .catch(() => {});
+    return hit;
+  }
+  return await fetchOne();
+}
+
+/** 홈 등에서 목록 데이터를 백그라운드로 미리 받아두기 */
+export function prefetchPrograms() {
+  getPrograms().catch(() => {});
+}
+
+/** 프로그램 참여 희망 신청 전송 (POST text/plain — CORS 사전요청 회피, 재시도 금지) */
+export function submitApplication(payload, hp, t0) {
+  return request(
+    CONFIG.API_BASE,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'apply', payload, hp: hp || '', t0 }),
+    },
+    { retries: 0, timeout: 25000 }
+  );
+}
+
+/** 캐시 수동 비우기 */
+export function clearApiCache() {
+  try {
+    localStorage.removeItem(KEY_PROGRAMS);
+    localStorage.removeItem(KEY_META);
+  } catch { /* ignore */ }
+}

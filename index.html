@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>어울림 프로그램 안내 · 강동어울림복지관 2027</title>
+  <meta name="description" content="강동어울림복지관 2027년 프로그램을 생애주기·사업팀·대상·연령별로 쉽게 찾고 온라인으로 참여 희망을 신청하세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="어울림 프로그램 안내 · 강동어울림복지관 2027">
+  <meta property="og:description" content="나에게 맞는 강동어울림복지관 2027년 프로그램을 쉽게 찾고 바로 문의하세요.">
+  <meta property="og:image" content="assets/img/og-image.png">
+  <meta name="theme-color" content="#2F62B8">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-4Regular.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-7Bold.woff2">
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+  <link rel="stylesheet" href="assets/css/pages.css">
+  <link rel="stylesheet" href="assets/css/a11y.css">
+</head>
+<body class="page-bg">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+
+  <div id="site-notice" class="notice-bar" role="region" aria-label="공지사항" hidden>
+    <div class="container">
+      <svg aria-hidden="true"><use href="assets/img/icons.svg#i-megaphone"></use></svg>
+      <span id="site-notice-text"></span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="index.html" aria-label="강동어울림복지관 2027 프로그램 안내 홈">
+        <img class="brand__mark" src="favicon.svg" alt="" width="36" height="36">
+        <span class="brand__text">
+          <span class="brand__org">강동어울림복지관</span>
+          <span class="brand__name">2027 프로그램 안내</span>
+        </span>
+      </a>
+
+      <nav class="gnb" aria-label="주 메뉴">
+        <ul class="gnb__list">
+          <li><a class="gnb__link" href="programs.html">프로그램 찾기</a></li>
+          <li><a class="gnb__link" href="#how-to-apply">신청 방법</a></li>
+          <li><a class="gnb__link" href="accessibility.html">이용 도움말</a></li>
+          <li><a class="gnb__link" href="#footer-contact">문의</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-tools" role="group" aria-label="화면 보기 설정">
+        <button type="button" class="icon-btn" data-a11y-action="font-cycle" aria-label="글자 크기 바꾸기" title="글자 크기 바꾸기">
+          <span class="fs-ctl" aria-hidden="true"><span class="fs-ctl__small">가</span><span class="fs-ctl__big">가+</span></span>
+        </button>
+        <button type="button" class="icon-btn" data-a11y-action="contrast" aria-pressed="false" aria-label="고대비 화면 켜기 또는 끄기" title="고대비">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-contrast"></use></svg>
+        </button>
+        <button type="button" class="icon-btn tool-desktop" data-a11y-action="transparency" aria-pressed="false" aria-label="투명 효과 끄기" title="투명 효과 끄기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-drop"></use></svg>
+        </button>
+        <a class="icon-btn icon-btn--tel tool-sm-up" href="tel:024780741" data-org-phone="href-only" aria-label="복지관 대표전화 걸기" title="전화 문의">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-phone"></use></svg>
+        </a>
+        <button type="button" class="icon-btn menu-btn tool-mobile" id="mobile-menu-btn" aria-expanded="false" aria-controls="mobile-menu" aria-label="메뉴 열기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-menu"></use></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-menu" class="mobile-menu" hidden>
+      <div class="container">
+        <ul class="mobile-menu__list">
+          <li><a class="mobile-menu__link" href="index.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-home"></use></svg>홈</a></li>
+          <li><a class="mobile-menu__link" href="programs.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-search"></use></svg>프로그램 찾기</a></li>
+          <li><a class="mobile-menu__link" href="#how-to-apply"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-list"></use></svg>신청 방법</a></li>
+          <li><a class="mobile-menu__link" href="accessibility.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-help"></use></svg>접근성 · 이용 도움말</a></li>
+          <li><a class="mobile-menu__link" href="privacy.html"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-lock"></use></svg>개인정보 처리 안내</a></li>
+        </ul>
+        <div class="mobile-menu__a11y">
+          <h2>보기 편하게 바꾸기</h2>
+          <div class="a11y-panel">
+            <div class="a11y-row">
+              <span class="a11y-row__label">글자 크기</span>
+              <div class="seg" role="group" aria-label="글자 크기 선택">
+                <button type="button" class="seg__btn" data-a11y-scale="1" aria-pressed="true">보통</button>
+                <button type="button" class="seg__btn" data-a11y-scale="2" aria-pressed="false">크게</button>
+                <button type="button" class="seg__btn" data-a11y-scale="3" aria-pressed="false">아주 크게</button>
+              </div>
+            </div>
+            <div class="a11y-row">
+              <span class="a11y-row__label">투명 효과 끄기</span>
+              <button type="button" class="switch" role="switch" aria-checked="false" data-a11y-action="transparency">
+                <span class="switch__track" aria-hidden="true"></span>
+                <span>끄기</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 히어로 -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero__grid">
+        <div class="glass glass--grain hero__box">
+          <span class="hero__eyebrow">2027 강동어울림복지관</span>
+          <h1 id="hero-title" class="hero__title">나에게 맞는 프로그램,<br>쉽게 찾고 바로 문의하세요</h1>
+          <p class="hero__desc">생애주기·대상·나이·사업팀별로 2027년 복지관 프로그램을 한눈에 보고 온라인으로 참여 희망을 남기실 수 있어요.</p>
+          <form id="hero-search-form" class="search-bar" role="search" aria-label="프로그램 검색">
+            <label for="hero-search-input" class="sr-only">프로그램 이름이나 내용 검색</label>
+            <input id="hero-search-input" class="search-bar__input" type="search" placeholder="예: 미술, 어르신, 직업, ㅁㅅ(초성)" autocomplete="off">
+            <button type="submit" class="btn btn--primary search-bar__btn">
+              <svg aria-hidden="true"><use href="assets/img/icons.svg#i-search"></use></svg>
+              찾기
+            </button>
+          </form>
+        </div>
+        <div class="hero__art">
+          <img src="assets/img/illust/hero.svg" alt="" width="720" height="480">
+        </div>
+      </div>
+    </section>
+
+    <!-- 생애주기별 진입 (1탭) -->
+    <section class="section" aria-labelledby="life-heading">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <h2 id="life-heading" class="section__title">생애주기별로 찾기</h2>
+            <p class="section__desc">연령과 시기에 맞는 프로그램을 바로 골라보세요.</p>
+          </div>
+        </div>
+        <ul id="lifecycle-grid" class="life-grid" aria-label="생애주기별 프로그램"></ul>
+      </div>
+    </section>
+
+    <!-- 벤토 요약 -->
+    <section class="section" aria-label="프로그램 한눈에 보기" style="padding-top:0">
+      <div class="container bento-grid">
+        <a class="bento-card bento-card--primary" href="programs.html?open=1">
+          <span class="bento-card__eyebrow">지금 신청할 수 있어요</span>
+          <span class="bento-card__num" id="stat-open-count">—</span>
+          <span class="bento-card__sub">모집중·상시모집 프로그램 보기 →</span>
+        </a>
+        <a class="bento-card" href="programs.html?sort=dday&amp;open=1">
+          <span class="bento-card__eyebrow">마감이 가까워요</span>
+          <span class="bento-card__num" id="stat-soon-count">—</span>
+          <span class="bento-card__sub">마감임박 프로그램 먼저 보기 →</span>
+        </a>
+        <a class="bento-card" href="tel:024780741" data-org-phone="href-only">
+          <span class="bento-card__eyebrow">전화 문의도 환영해요</span>
+          <span class="bento-card__num" data-org-phone>02-478-0741</span>
+          <span class="bento-card__sub" data-org-hours>평일 09:00~18:00 (주말·공휴일 휴관)</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 지금 모집 중 -->
+    <section class="section" aria-labelledby="open-heading">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <h2 id="open-heading" class="section__title">지금 모집 중</h2>
+            <p class="section__desc">바로 참여 희망을 신청할 수 있는 프로그램이에요.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:var(--space-2)">
+            <div class="hscroll-nav" aria-label="목록 좌우 이동">
+              <button type="button" class="round-btn" id="open-prev" aria-label="이전 프로그램 보기">
+                <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-left"></use></svg>
+              </button>
+              <button type="button" class="round-btn" id="open-next" aria-label="다음 프로그램 보기">
+                <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg>
+              </button>
+            </div>
+            <a class="section__more" href="programs.html?open=1">전체 보기 <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg></a>
+          </div>
+        </div>
+        <ul id="open-programs" class="hscroll" aria-live="polite"></ul>
+      </div>
+    </section>
+
+    <!-- 대상별 · 나이로 찾기 -->
+    <section class="section" aria-labelledby="finder-heading">
+      <div class="container">
+        <h2 id="finder-heading" class="sr-only">대상별 및 나이로 프로그램 찾기</h2>
+        <div class="finder-grid">
+          <div class="finder-card">
+            <h3>대상별로 찾기</h3>
+            <p class="muted">해당하는 대상을 누르면 관련 프로그램만 모아 보여드려요.</p>
+            <ul id="target-chips" class="chip-list"></ul>
+          </div>
+          <div class="finder-card">
+            <h3>나이로 찾기</h3>
+            <p class="muted">만 나이를 입력하거나 연령대를 선택해 보세요.</p>
+            <form id="age-search-form" class="age-form">
+              <label for="age-search-input" class="sr-only">만 나이 숫자 입력</label>
+              <input id="age-search-input" class="input age-form__input" type="text" inputmode="numeric" maxlength="3" placeholder="예: 9">
+              <span>세</span>
+              <button type="submit" class="btn btn--secondary btn--sm">이 나이로 찾기</button>
+            </form>
+            <ul id="age-chips" class="chip-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 팀별로 보기 -->
+    <section class="section" aria-labelledby="team-heading">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <h2 id="team-heading" class="section__title">사업팀별로 보기</h2>
+            <p class="section__desc">복지관 팀별 주요 사업을 둘러보세요.</p>
+          </div>
+        </div>
+        <ul id="team-list" class="team-scroll"></ul>
+      </div>
+    </section>
+
+    <!-- 신청 방법 3단계 -->
+    <section id="how-to-apply" class="section" aria-labelledby="steps-heading">
+      <div class="container">
+        <div class="section__head">
+          <div>
+            <h2 id="steps-heading" class="section__title">신청 방법</h2>
+            <p class="section__desc">온라인 신청은 참여 희망 접수이며, 담당자 연락 후 등록을 진행해요.</p>
+          </div>
+        </div>
+        <img class="steps-art" src="assets/img/illust/apply-steps.svg" alt="신청 방법: 프로그램 찾기, 온라인 신청, 담당자 연락" width="960" height="200" loading="lazy">
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-card__num" aria-hidden="true">1</span>
+            <h3 class="step-card__title">프로그램 찾기</h3>
+            <p class="step-card__desc">생애주기, 대상, 나이, 팀별로 참여하고 싶은 프로그램을 고르세요.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-card__num" aria-hidden="true">2</span>
+            <h3 class="step-card__title">간편 온라인 신청</h3>
+            <p class="step-card__desc">한 화면에 한 가지씩 천천히 입력해 참여 희망을 남겨주세요.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-card__num" aria-hidden="true">3</span>
+            <h3 class="step-card__title">담당자 연락 · 안내</h3>
+            <p class="step-card__desc">담당자가 2 근무일 이내에 전화드려 상담과 이용 절차를 안내해 드려요.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer-contact" class="site-footer">
+    <div class="container site-footer__inner">
+      <div style="display:grid;gap:var(--space-3)">
+        <div class="site-footer__brand">
+          <img src="favicon.svg" alt="" width="36" height="36">
+          <span>강동어울림복지관</span>
+        </div>
+        <p class="site-footer__desc">강동어울림복지관은 장애인의 삶의 질 향상과 권익옹호, 인권 증진을 위한 전문 서비스를 제공합니다.</p>
+        <address class="site-footer__info">
+          <div><dt>주소</dt><dd data-org-address>서울특별시 강동구 올림픽로 741</dd></div>
+          <div><dt>대표전화</dt><dd><a href="tel:024780741" data-org-phone>02-478-0741</a></dd></div>
+          <div><dt>운영시간</dt><dd data-org-hours>평일 09:00~18:00 (주말·공휴일 휴관)</dd></div>
+        </address>
+      </div>
+      <div>
+        <ul class="site-footer__links">
+          <li><a href="programs.html">프로그램 찾기</a></li>
+          <li><a href="privacy.html">개인정보 처리 안내</a></li>
+          <li><a href="accessibility.html">접근성 · 이용 도움말</a></li>
+          <li><a id="staff-login-link" href="#" target="_blank" rel="noopener noreferrer" hidden>직원 로그인</a></li>
+        </ul>
+      </div>
+      <p class="site-footer__copy">© 2027 강동어울림복지관. 모든 권리 보유.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="assets/js/pages/home.js"></script>
+</body>
+</html>

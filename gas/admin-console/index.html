@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <base target="_top">
+  <title>어울림 프로그램 관리 · 강동어울림복지관 2027</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
+  <?!= include('styles'); ?>
+</head>
+<body>
+  <div id="app" data-page="<?= initialPage ?>" data-id="<?= initialId ?>">
+    <div class="loading-screen">관리 콘솔을 불러오고 있어요…</div>
+  </div>
+  <div id="toast-box" class="toast-box" role="status" aria-live="polite"></div>
+  <?!= include('app'); ?>
+</body>
+</html>

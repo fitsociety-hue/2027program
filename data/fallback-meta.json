@@ -1,0 +1,51 @@
+{
+  "lifecycles": [
+    { "code": "INFANT",      "label": "영유아",      "shortLabel": "영유아", "ageText": "0~6세",    "ageMin": 0,  "ageMax": 6,   "icon": "infant" },
+    { "code": "CHILD",       "label": "아동",        "shortLabel": "아동",   "ageText": "7~12세",   "ageMin": 7,  "ageMax": 12,  "icon": "child" },
+    { "code": "YOUTH",       "label": "청소년",      "shortLabel": "청소년", "ageText": "13~18세",  "ageMin": 13, "ageMax": 18,  "icon": "youth" },
+    { "code": "YOUNG_ADULT", "label": "청년",        "shortLabel": "청년",   "ageText": "19~34세",  "ageMin": 19, "ageMax": 34,  "icon": "young_adult" },
+    { "code": "MIDDLE",      "label": "중장년",      "shortLabel": "중장년", "ageText": "35~64세",  "ageMin": 35, "ageMax": 64,  "icon": "middle" },
+    { "code": "SENIOR",      "label": "어르신",      "shortLabel": "어르신", "ageText": "65세~",    "ageMin": 65, "ageMax": 120, "icon": "senior" },
+    { "code": "FAMILY",      "label": "가족·전생애", "shortLabel": "가족",   "ageText": "전 연령",  "ageMin": 0,  "ageMax": 120, "icon": "family" }
+  ],
+  "targets": [
+    { "code": "DD",       "label": "발달장애",     "shortLabel": "발달장애", "icon": "dd" },
+    { "code": "PD",       "label": "지체·뇌병변",  "shortLabel": "지체·뇌병변", "icon": "pd" },
+    { "code": "VI",       "label": "시각장애",     "shortLabel": "시각",     "icon": "vi" },
+    { "code": "HI",       "label": "청각·언어",    "shortLabel": "청각·언어", "icon": "hi" },
+    { "code": "MH",       "label": "정신장애",     "shortLabel": "정신",     "icon": "mh" },
+    { "code": "ETC",      "label": "기타장애",     "shortLabel": "기타장애", "icon": "etc" },
+    { "code": "FAMILY",   "label": "가족·보호자",  "shortLabel": "가족·보호자", "icon": "family" },
+    { "code": "RESIDENT", "label": "지역주민",     "shortLabel": "지역주민", "icon": "resident" },
+    { "code": "ALL",      "label": "누구나",       "shortLabel": "누구나",   "icon": "all" }
+  ],
+  "ageGroups": [
+    { "code": "0-6",   "label": "미취학(0~6세)",   "min": 0,  "max": 6 },
+    { "code": "7-12",  "label": "초등(7~12세)",    "min": 7,  "max": 12 },
+    { "code": "13-18", "label": "중고등(13~18세)", "min": 13, "max": 18 },
+    { "code": "20s",   "label": "20대",            "min": 20, "max": 29 },
+    { "code": "30s",   "label": "30대",            "min": 30, "max": 39 },
+    { "code": "40s",   "label": "40대",            "min": 40, "max": 49 },
+    { "code": "50s",   "label": "50대",            "min": 50, "max": 59 },
+    { "code": "60p",   "label": "60대 이상",       "min": 60, "max": 120 }
+  ],
+  "disabilityTypes": [
+    "지체", "뇌병변", "시각", "청각", "언어", "지적", "자폐성", "정신",
+    "신장", "심장", "호흡기", "간", "안면", "장루·요루", "뇌전증", "잘 모름/기타"
+  ],
+  "teams": [
+    { "id": "T01", "name": "기획운영팀", "shortName": "기획운영", "color": "#2F62B8", "icon": "planning", "phone": "02-478-0741" },
+    { "id": "T02", "name": "아동지원팀", "shortName": "아동지원", "color": "#3C76C8", "icon": "child",    "phone": "02-478-0741" },
+    { "id": "T03", "name": "성인지원팀", "shortName": "성인지원", "color": "#2869A8", "icon": "adult",    "phone": "02-478-0741" },
+    { "id": "T04", "name": "직업재활팀", "shortName": "직업재활", "color": "#38689E", "icon": "work",     "phone": "02-478-0741" },
+    { "id": "T05", "name": "지역연계팀", "shortName": "지역연계", "color": "#4574B5", "icon": "community","phone": "02-478-0741" }
+  ],
+  "notice": "",
+  "applyOpen": true,
+  "org": {
+    "name": "강동어울림복지관",
+    "phone": "02-478-0741",
+    "address": "서울특별시 강동구 올림픽로 741",
+    "hours": "평일 09:00~18:00 (주말·공휴일 휴관)"
+  }
+}

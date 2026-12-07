@@ -1,0 +1,94 @@
+/* =========================================================
+   tokens.css — 디자인 토큰 (흰색 + 차분한 파랑)
+   강동어울림복지관 2027 프로그램 안내
+   ========================================================= */
+@font-face { font-family: "Paperlogy"; font-weight: 400; font-style: normal; font-display: swap;
+  src: url("../fonts/Paperlogy-4Regular.woff2") format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-weight: 500; font-style: normal; font-display: swap;
+  src: url("../fonts/Paperlogy-5Medium.woff2") format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-weight: 600; font-style: normal; font-display: swap;
+  src: url("../fonts/Paperlogy-6SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Paperlogy"; font-weight: 700; font-style: normal; font-display: swap;
+  src: url("../fonts/Paperlogy-7Bold.woff2") format("woff2"); }
+
+:root {
+  /* Blue scale */
+  --blue-25:  #F7FAFE;
+  --blue-50:  #EEF4FC;
+  --blue-100: #DCE8F8;
+  --blue-200: #BCD2F1;
+  --blue-300: #93B5E6;
+  --blue-400: #6994D8;
+  --blue-500: #4677C8;
+  --blue-600: #2F62B8;   /* PRIMARY · 흰 배경 대비 약 5.9:1 */
+  --blue-700: #254F96;
+  --blue-800: #1D3E75;
+  --blue-900: #152C52;
+
+  /* Neutral */
+  --gray-0:   #FFFFFF;
+  --gray-50:  #F6F8FB;
+  --gray-100: #EDF0F5;
+  --gray-200: #DCE1EA;
+  --gray-300: #C5CCD8;
+  --gray-400: #98A2B3;   /* 비활성 · 텍스트 사용 금지 */
+  --gray-600: #556070;   /* 보조 텍스트 · 약 6.2:1 */
+  --gray-800: #273142;
+  --gray-900: #141B27;   /* 본문 텍스트 */
+
+  /* Semantic */
+  --success-600: #1F7A4D;  --success-50: #E9F6EF;
+  --warning-700: #9A5B00;  --warning-50: #FFF4E0;
+  --info-600:    #2F62B8;  --info-50:    #EEF4FC;
+  --neutral-600: #556070;  --neutral-50: #F1F3F6;
+  --danger-600:  #B42318;  --danger-50:  #FDECEA;
+  --accent-300:  #F4B183;
+
+  /* Text */
+  --text-strong: var(--gray-900);
+  --text-body:   var(--gray-800);
+  --text-muted:  var(--gray-600);
+  --text-link:   var(--blue-600);
+  --focus-ring:  0 0 0 3px #FFFFFF, 0 0 0 6px var(--blue-600);
+
+  /* Surface */
+  --surface:        #FFFFFF;
+  --surface-card:   rgba(255, 255, 255, 0.88);
+  --surface-glass:  rgba(255, 255, 255, 0.72);
+  --border:         var(--gray-200);
+  --border-strong:  var(--gray-300);
+
+  /* Typography (rem 기반 → 글자 크기 조절 시 전체 비례 확대) */
+  --font-sans: "Paperlogy", "Pretendard", -apple-system, BlinkMacSystemFont,
+               "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --fs-display: clamp(1.75rem, 1.2rem + 2.2vw, 2.75rem);
+  --fs-h1:      clamp(1.5rem, 1.1rem + 1.6vw, 2.125rem);
+  --fs-h2:      clamp(1.25rem, 1.05rem + 0.8vw, 1.625rem);
+  --fs-h3:      clamp(1.125rem, 1.08rem + 0.2vw, 1.25rem);
+  --fs-body:    1.0625rem;   /* 17px */
+  --fs-small:   0.9375rem;   /* 15px */
+  --fs-caption: 0.875rem;    /* 14px — 최소 크기 */
+
+  /* Spacing */
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem; --space-5: 1.25rem;
+  --space-6: 1.5rem;  --space-8: 2rem;   --space-10: 2.5rem; --space-12: 3rem; --space-16: 4rem;
+
+  /* Radius / Shadow / Motion */
+  --radius-sm: 10px; --radius-md: 14px; --radius-lg: 20px; --radius-xl: 28px; --radius-pill: 999px;
+  --shadow-1: 0 2px 8px rgba(29, 62, 117, .06);
+  --shadow-2: 0 10px 30px rgba(29, 62, 117, .08);
+  --shadow-3: 0 18px 48px rgba(29, 62, 117, .14);
+  --shadow-press: 0 1px 3px rgba(29, 62, 117, .10);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --dur-fast: 120ms; --dur-base: 200ms; --dur-slow: 320ms;
+
+  /* Layout */
+  --container: 80rem;          /* 1280px */
+  --header-h: 4rem;
+  --cta-h: 4.75rem;
+  --tap: 2.75rem;              /* 44px 최소 터치 영역 */
+}
+
+@media (min-width: 64rem) {
+  :root { --header-h: 4.5rem; }
+}

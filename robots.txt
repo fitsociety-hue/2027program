@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /gas/
+Sitemap: https://fitsociety-hue.github.io/2027program/sitemap.xml
