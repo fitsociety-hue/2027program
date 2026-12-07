@@ -17,6 +17,19 @@ function currentUser_() {
   if (!email) throw new Error('UNAUTHORIZED');
   if (domain && !email.endsWith('@' + domain)) throw new Error('UNAUTHORIZED');
 
+  if (isMasterAdminSession_(email)) {
+    return {
+      email: email,
+      name: '총괄관리자',
+      team: '',
+      position: '관리자',
+      ext: '',
+      role: 'SUPER_ADMIN',
+      hasPin: true,
+      isMaster: true,
+    };
+  }
+
   var cache = CacheService.getScriptCache();
   var cacheKey = 'staff:' + email;
   var cached = cache.get(cacheKey);
@@ -108,8 +121,40 @@ function markPinVerified_(email) {
   CacheService.getScriptCache().put('pinok:' + String(email || '').toLowerCase().trim(), '1', 21600); // 6시간
 }
 
+function isMasterAdminSession_(email) {
+  return CacheService.getScriptCache().get('master_ok:' + String(email || '').toLowerCase().trim()) === '1';
+}
+
 function clearPinVerified_(email) {
-  CacheService.getScriptCache().remove('pinok:' + String(email || '').toLowerCase().trim());
+  var key = String(email || '').toLowerCase().trim();
+  CacheService.getScriptCache().remove('pinok:' + key);
+  CacheService.getScriptCache().remove('master_ok:' + key);
+}
+
+/** 관리자 대시보드 직접 로그인 (아이디 / 비밀번호 검증, 5회 실패 시 5분 제한) */
+function loginMasterAdmin(id, pw) {
+  var email = String(Session.getActiveUser().getEmail() || '').toLowerCase().trim() || 'workspace-admin';
+  var cache = CacheService.getScriptCache();
+  var failKey = 'masterfail:' + email;
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) {
+    throw new Error('관리자 로그인을 5회 실패하여 5분간 잠겼습니다. 잠시 후 다시 시도해 주세요.');
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var expectedId = String(props.getProperty('ADMIN_ID') || 'admin').trim();
+  var expectedPw = String(props.getProperty('ADMIN_PW') || '1107').trim();
+
+  if (String(id || '').trim() !== expectedId || String(pw || '').trim() !== expectedPw) {
+    cache.put(failKey, String(fails + 1), 300);
+    throw new Error('관리자 아이디 또는 비밀번호가 일치하지 않습니다. (' + (fails + 1) + '/5)');
+  }
+
+  cache.remove(failKey);
+  cache.put('master_ok:' + email, '1', 21600); // 6시간
+  cache.put('pinok:' + email, '1', 21600);
+  logAudit_(email, 'MASTER_ADMIN_LOGIN', email, '관리자 대시보드 로그인');
+  return { ok: true };
 }
 
 /** 직위(관장/사무국장/팀장/팀원) → 시스템 권한(role) 자동 매핑 */
@@ -162,6 +207,19 @@ function verifyPin(rawPin) {
   var u = currentUser_();
   if (u.role === 'UNREGISTERED' || u.role === 'DISABLED') throw new Error('FORBIDDEN');
   var pin = validatePin4_(rawPin);
+
+  if (isMasterAdminSession_(email)) {
+    return {
+      email: email,
+      name: '총괄관리자',
+      team: '',
+      position: '관리자',
+      ext: '',
+      role: 'SUPER_ADMIN',
+      hasPin: true,
+      isMaster: true,
+    };
+  }
 
   var cache = CacheService.getScriptCache();
   var failKey = 'pinfail:' + u.email;

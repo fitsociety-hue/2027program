@@ -136,14 +136,55 @@
     }).join('');
   }
 
+  function gateTabsHtml(activeTab) {
+    return '<div class="btn-row" style="margin-bottom:16px;border-bottom:2px solid var(--gray-100);padding-bottom:10px">' +
+      '<button type="button" class="btn' + (activeTab === 'signup' ? ' btn--primary' : '') + '" data-gate-tab="signup" style="flex:1">👤 직원 회원가입</button>' +
+      '<button type="button" class="btn' + (activeTab === 'admin' ? ' btn--primary' : '') + '" data-gate-tab="admin" style="flex:1">🛡️ 관리자 대시보드</button>' +
+    '</div>';
+  }
+
+  function renderAdminLoginGate() {
+    appEl.innerHTML =
+      '<div class="card gate">' +
+      gateTabsHtml('admin') +
+      '<h1>관리자 대시보드 로그인</h1>' +
+      '<p style="color:var(--gray-600)">관리자 아이디와 비밀번호를 입력하면 복지관 전체 사업·프로그램·신청 관리 대시보드로 이동합니다.</p>' +
+      '<form id="master-login-form">' +
+        '<div class="field"><label for="ma-id">관리자 아이디</label><input id="ma-id" class="input" name="id" required autocomplete="username" placeholder="아이디 입력" autofocus></div>' +
+        '<div class="field"><label for="ma-pw">비밀번호</label><input id="ma-pw" class="input" type="password" name="pw" required autocomplete="current-password" placeholder="비밀번호 입력"></div>' +
+        '<button type="submit" class="btn btn--primary" style="width:100%">관리자 대시보드 열기</button>' +
+      '</form></div>';
+
+    appEl.querySelectorAll('[data-gate-tab]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.gateTab === 'signup') {
+          if (boot.user.role === 'UNREGISTERED' || boot.user.role === 'PENDING' || boot.user.role === 'DISABLED') renderGate();
+          else renderPinGate();
+        }
+      });
+    });
+
+    document.getElementById('master-login-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var id = String(document.getElementById('ma-id').value || '').trim();
+      var pw = String(document.getElementById('ma-pw').value || '').trim();
+      call('loginMasterAdmin', id, pw).then(function () {
+        toast('관리자 대시보드에 로그인했어요.');
+        init();
+      }).catch(function (err) { toast(err.message, true); });
+    });
+  }
+
   function renderGate() {
     var u = boot.user;
     if (u.role === 'PENDING') {
-      appEl.innerHTML = '<div class="card gate"><h1>승인 대기 중이에요</h1><p>가입 신청이 접수되었습니다. 총괄관리자 승인 후 이용하실 수 있습니다.</p><p class="muted">계정: ' + esc(u.email) + '</p></div>';
+      appEl.innerHTML = '<div class="card gate">' + gateTabsHtml('signup') + '<h1>승인 대기 중이에요</h1><p>가입 신청이 접수되었습니다. 총괄관리자 승인 후 이용하실 수 있습니다.</p><p class="muted">계정: ' + esc(u.email) + '</p></div>';
+      appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
       return;
     }
     if (u.role === 'DISABLED') {
-      appEl.innerHTML = '<div class="card gate"><h1>이용이 중지된 계정이에요</h1><p>관리자에게 문의해 주세요.</p></div>';
+      appEl.innerHTML = '<div class="card gate">' + gateTabsHtml('signup') + '<h1>이용이 중지된 계정이에요</h1><p>관리자에게 문의해 주세요.</p></div>';
+      appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
       return;
     }
     var teamOpts = getTeamOptionsHtml('');
@@ -152,6 +193,7 @@
     }).join('');
     appEl.innerHTML =
       '<div class="card gate">' +
+      gateTabsHtml('signup') +
       '<h1>직원 간편 회원가입</h1>' +
       '<p>강동어울림복지관 구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 로그인되었습니다. 이름·직위·사업팀명·직통전화번호를 입력하시면 권한에 맞는 관리 대시보드가 열립니다.</p>' +
       '<form id="signup-form">' +
@@ -179,6 +221,7 @@
         init();
       }).catch(function (err) { toast(err.message, true); });
     });
+    appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
 
   function renderPinGate() {
@@ -186,6 +229,7 @@
     var isSetup = !u.hasPin;
     appEl.innerHTML =
       '<div class="card gate">' +
+      gateTabsHtml('signup') +
       '<h1>' + (isSetup ? '비밀번호 4자리 설정' : '직원 비밀번호 확인') + '</h1>' +
       '<p><strong>' + esc(u.name || u.email) + '</strong> (' + esc(u.email) + ')님, ' +
         (isSetup
@@ -228,6 +272,7 @@
         });
       }
     });
+    appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
 
   function renderShell() {
