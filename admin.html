@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>프로그램 등록 · CSV 업로드 · 강동어울림복지관 2027</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#2F62B8">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-4Regular.woff2">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/Paperlogy-7Bold.woff2">
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+  <link rel="stylesheet" href="assets/css/pages.css">
+  <link rel="stylesheet" href="assets/css/a11y.css">
+</head>
+<body class="page-bg">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="index.html" aria-label="강동어울림복지관 2027 프로그램 안내 홈">
+        <img class="brand__ci" src="assets/img/ci-logo.png" alt="사단법인 한국지체장애인협회 강동어울림복지관" width="240" height="80">
+        <span class="brand__badge">프로그램 등록</span>
+      </a>
+      <nav class="gnb" aria-label="주 메뉴">
+        <ul class="gnb__list">
+          <li><a class="gnb__link" href="index.html">홈</a></li>
+          <li><a class="gnb__link" href="programs.html">프로그램 찾기</a></li>
+          <li><a class="gnb__link" href="admin.html" aria-current="page">프로그램 등록·CSV</a></li>
+        </ul>
+      </nav>
+      <div class="header-tools" role="group" aria-label="화면 보기 설정">
+        <button type="button" class="icon-btn" data-a11y-action="font-cycle" aria-label="글자 크기 바꾸기">
+          <span class="fs-ctl" aria-hidden="true"><span class="fs-ctl__small">가</span><span class="fs-ctl__big">가+</span></span>
+        </button>
+        <button type="button" class="icon-btn" data-a11y-action="contrast" aria-pressed="false" aria-label="고대비 화면 켜기 또는 끄기">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-contrast"></use></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="doc-shell" style="max-width:60rem">
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap">
+        <div>
+          <h1>프로그램 등록 · CSV 일괄 업로드</h1>
+          <p class="muted mt-2">복지관 프로그램 8개 항목(생애주기, 프로그램명, 내용, 대상, 정원, 기간, 사업팀명, 문의)을 직접 입력하거나 CSV 파일로 한 번에 등록할 수 있어요.</p>
+        </div>
+        <div class="btn-row" style="flex:0 0 auto">
+          <a id="open-gas-console" class="btn btn--primary btn--sm" href="#" target="_blank" rel="noopener noreferrer" hidden>
+            <svg aria-hidden="true"><use href="assets/img/icons.svg#i-external"></use></svg>
+            구글 워크스페이스 관리 콘솔
+          </a>
+          <a class="btn btn--secondary btn--sm" href="programs.html">홈페이지에서 확인</a>
+        </div>
+      </div>
+
+      <div class="callout">
+        <svg aria-hidden="true"><use href="assets/img/icons.svg#i-info"></use></svg>
+        <p>이 화면에서 등록하거나 CSV로 올린 프로그램은 <strong>지금 바로 홈페이지에 반영되어 확인</strong>하실 수 있어요. 전체 이용자에게 영구 게시하려면 우측 상단 <strong>구글 워크스페이스 관리 콘솔</strong>에서도 동일한 CSV 파일을 올려 저장해 주세요.</p>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="프로그램 등록 방법 선택">
+        <button type="button" class="tab-btn" role="tab" id="tab-csv" aria-controls="panel-csv" aria-selected="true">📥 CSV 파일 자동 등록</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-manual" aria-controls="panel-manual" aria-selected="false">✏️ 프로그램 직접 입력</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-list" aria-controls="panel-list" aria-selected="false">📋 등록 목록 (<span id="local-count">0</span>)</button>
+      </div>
+
+      <!-- 탭 1: CSV 업로드 -->
+      <section id="panel-csv" class="doc-card" role="tabpanel" aria-labelledby="tab-csv">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap">
+          <h2>CSV 파일로 한 번에 자동 등록</h2>
+          <a class="btn btn--secondary btn--sm" href="templates/programs_simple_template.csv" download="강동어울림_2027_프로그램_양식.csv">📥 8개 항목 CSV 양식 받기</a>
+        </div>
+        <p class="muted">구글 시트에서 <strong>파일 &gt; 다운로드 &gt; 쉼표로 구분된 값(.csv)</strong>으로 내려받은 파일을 그대로 올리셔도 됩니다. 상단 제목·안내 문구·예시 행은 자동으로 제외되고, <code>영유아·아동</code>, <code>지역사회</code>, <code>그룹당 3명</code>, <code>상시</code>, <code>070</code> 번호를 자동 변환합니다.</p>
+
+        <div id="csv-dropzone" style="border:2px dashed var(--blue-300);border-radius:var(--radius-lg);padding:var(--space-8) var(--space-4);text-align:center;background:var(--blue-50);display:grid;gap:var(--space-3);justify-items:center">
+          <strong style="color:var(--blue-800);font-size:1.125rem">CSV 파일을 여기에 끌어다 놓거나 아래 버튼으로 선택하세요</strong>
+          <label for="csv-file-input" class="btn btn--primary">CSV 파일 선택하기</label>
+          <input id="csv-file-input" type="file" accept=".csv,text/csv" class="sr-only">
+          <span class="muted" style="font-size:var(--fs-caption)">UTF-8 및 엑셀 한글(CP949) CSV 모두 지원</span>
+        </div>
+
+        <div id="csv-result" aria-live="polite"></div>
+      </section>
+
+      <!-- 탭 2: 직접 입력 -->
+      <section id="panel-manual" class="doc-card" role="tabpanel" aria-labelledby="tab-manual" hidden>
+        <h2>프로그램 직접 입력 (8개 항목)</h2>
+        <form id="manual-program-form">
+          <div class="field">
+            <label class="field__label" for="f-lifecycle">생애주기 <span class="req-text">필수</span></label>
+            <input id="f-lifecycle" class="input" name="lifecycle" required list="life-datalist" placeholder="예: 영유아·아동, 청소년, 청년, 중장년, 어르신, 지역사회">
+            <datalist id="life-datalist">
+              <option value="영유아"></option>
+              <option value="영유아·아동"></option>
+              <option value="아동"></option>
+              <option value="청소년"></option>
+              <option value="청년"></option>
+              <option value="중장년"></option>
+              <option value="어르신"></option>
+              <option value="가족·전생애"></option>
+              <option value="지역사회"></option>
+            </datalist>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-name">프로그램명 <span class="req-text">필수</span></label>
+            <input id="f-name" class="input" name="name" required maxlength="60" placeholder="예: 성장에너지심리운동">
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-content">내용 <span class="req-text">필수</span></label>
+            <textarea id="f-content" class="textarea" name="content" required placeholder="복지관 이용인, 지역주민이 쉽게 이해할 수 있는 단어로 작성해 주세요."></textarea>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-easyText">쉬운 설명 <span class="opt-text">선택 · 발달장애인/어르신용</span></label>
+            <input id="f-easyText" class="input" name="easyText" maxlength="200" placeholder="예: 친구들과 함께 즐겁게 몸을 움직이며 놀아요.">
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-target">대상 <span class="req-text">필수</span></label>
+            <input id="f-target" class="input" name="target" required placeholder="예: 독립보행이 가능한 5세~13세 / 지역주민 누구나">
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-capacity">정원</label>
+            <input id="f-capacity" class="input" name="capacity" placeholder="예: 24명, 그룹당 3명, 제한 없음(-)">
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-period">기간</label>
+            <input id="f-period" class="input" name="period" placeholder="예: 1월 ~ 12월 (주 1, 2회) / 상시">
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-team">사업팀명 <span class="req-text">필수</span></label>
+            <input id="f-team" class="input" name="team" required list="team-datalist" placeholder="예: 전략기획팀, 성장지원팀, 지역연계팀">
+            <datalist id="team-datalist">
+              <option value="전략기획팀"></option>
+              <option value="성장지원팀"></option>
+              <option value="지역연계팀"></option>
+              <option value="성인지원팀"></option>
+              <option value="직업재활팀"></option>
+            </datalist>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="f-contact">문의 (담당자 / 직통전화번호) <span class="req-text">필수</span></label>
+            <input id="f-contact" class="input" name="contact" required placeholder="예: 070-4215-2200 또는 홍길동 070-4215-2200">
+          </div>
+
+          <div class="btn-row mt-6">
+            <button type="submit" class="btn btn--primary btn--lg">프로그램 등록하기</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 탭 3: 등록 목록 -->
+      <section id="panel-list" class="doc-card" role="tabpanel" aria-labelledby="tab-list" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap">
+          <h2>현재 등록된 프로그램</h2>
+          <div class="btn-row" style="flex:0 0 auto">
+            <button type="button" class="btn btn--secondary btn--sm" id="btn-export-csv">CSV로 내려받기</button>
+            <button type="button" class="btn btn--ghost btn--sm" id="btn-clear-local">등록 목록 비우기</button>
+          </div>
+        </div>
+        <div id="local-list-wrap" style="overflow-x:auto"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <div class="site-footer__brand"><img src="assets/img/ci-logo.png" alt="사단법인 한국지체장애인협회 강동어울림복지관" width="200" height="66"></div>
+      <ul class="site-footer__links">
+        <li><a href="index.html">홈</a></li>
+        <li><a href="programs.html">프로그램 찾기</a></li>
+        <li><a href="accessibility.html">접근성 · 이용 도움말</a></li>
+      </ul>
+      <p class="site-footer__copy">© 2027 강동어울림복지관.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="assets/js/pages/admin.js"></script>
+</body>
+</html>

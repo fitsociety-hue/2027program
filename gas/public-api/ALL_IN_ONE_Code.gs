@@ -355,7 +355,8 @@ function buildPublicPrograms_(ss, settings) {
 
     var lifeNameToCode = {
       '영유아': 'INFANT', '아동': 'CHILD', '청소년': 'YOUTH', '청년': 'YOUNG_ADULT',
-      '중장년': 'MIDDLE', '어르신': 'SENIOR', '가족': 'FAMILY', '가족·전생애': 'FAMILY', '전생애': 'FAMILY'
+      '중장년': 'MIDDLE', '어르신': 'SENIOR', '가족': 'FAMILY', '가족·전생애': 'FAMILY',
+      '전생애': 'FAMILY', '지역사회': 'FAMILY'
     };
     var lifeArr = String(p.lifecycle || '')
       .split(/[|·,\/]/)

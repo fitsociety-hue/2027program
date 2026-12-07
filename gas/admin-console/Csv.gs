@@ -12,7 +12,7 @@ function parseLifecyclesCsv_(raw, lifeMap) {
   var s = String(raw || '').trim();
   if (!s) return [];
   // 특수 별칭 처리
-  if (/^(전\s*생애|전체|모두|공통|누구나)$/.test(s)) return ['FAMILY'];
+  if (/^(전\s*생애|전체|모두|공통|누구나|지역사회|지역\s*사회)$/.test(s)) return ['FAMILY'];
   if (/^성인$/.test(s)) return ['YOUNG_ADULT', 'MIDDLE'];
 
   var parts = s.split(/[|·,\/\s]+/).filter(Boolean);
@@ -24,7 +24,7 @@ function parseLifecyclesCsv_(raw, lifeMap) {
       if (out.indexOf('MIDDLE') < 0) out.push('MIDDLE');
       continue;
     }
-    if (p === '전생애' || p === '전체' || p === '가족') {
+    if (p === '전생애' || p === '전체' || p === '가족' || p === '지역사회') {
       if (out.indexOf('FAMILY') < 0) out.push('FAMILY');
       continue;
     }
@@ -85,12 +85,12 @@ function parsePeriodField_(rawPeriod) {
   return { start: '', end: '', schedule: schedule };
 }
 
-/** 단일 '문의' 텍스트("070-4215-2200" 또는 "홍길동 070-4215-2200")에서 담당자/전화 분리 */
+/** 단일 '문의' 텍스트("070-4215--2276" 또는 "홍길동 070-4215-2200")에서 담당자/전화 분리 */
 function parseContactField_(rawContact, fallbackName, fallbackPhone) {
-  var s = String(rawContact || '').replace(/\r\n?/g, ' ').trim();
+  var s = String(rawContact || '').replace(/\r\n?/g, ' ').replace(/-{2,}/g, '-').trim();
   if (!s) return { managerName: fallbackName || '', contactPhone: fallbackPhone || '' };
   var phoneMatch = /(0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4})/.exec(s);
-  var phone = phoneMatch ? phoneMatch[1].replace(/\s+/g, '-') : (fallbackPhone || '');
+  var phone = phoneMatch ? phoneMatch[1].replace(/\s+/g, '-').replace(/-{2,}/g, '-') : (fallbackPhone || '');
   var rest = phoneMatch ? s.replace(phoneMatch[0], '').replace(/[()·:/\-]/g, ' ').trim() : '';
   return {
     managerName: rest || fallbackName || '',
@@ -290,7 +290,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
       var it = validItems[j];
       var ex = it.id ? existingById[it.id] : (mode === 'upsert' ? existingByNameTeam[it.name + '||' + it.team] : null);
       var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
-      var capCell = rawCap === '' ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
+      var capCell = (rawCap === '' || rawCap === '-' || rawCap === '없음') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 
       if (ex && mode === 'upsert') {
         var upd = [

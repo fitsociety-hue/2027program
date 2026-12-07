@@ -1,0 +1,435 @@
+/**
+ * admin.js — 공개 홈페이지 내 프로그램 직접 입력 · 8개 항목 CSV 자동 등록 도구
+ * RFC 4180 호환 내장 CSV 파서(외부 CDN 불필요, CSP 준수) + CP949/UTF-8 자동 판별
+ */
+import { CONFIG } from '../config.js';
+import { initChrome } from '../components/a11y-toolbar.js';
+import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/korean.js';
+
+export const LOCAL_PROGRAMS_KEY = 'awl.local.programs.v1';
+
+const LIFE_MAP = {
+  'INFANT': 'INFANT', '영유아': 'INFANT',
+  'CHILD': 'CHILD', '아동': 'CHILD',
+  'YOUTH': 'YOUTH', '청소년': 'YOUTH',
+  'YOUNG_ADULT': 'YOUNG_ADULT', '청년': 'YOUNG_ADULT',
+  'MIDDLE': 'MIDDLE', '중장년': 'MIDDLE',
+  'SENIOR': 'SENIOR', '어르신': 'SENIOR', '노인': 'SENIOR',
+  'FAMILY': 'FAMILY', '가족': 'FAMILY', '가족·전생애': 'FAMILY', '전생애': 'FAMILY', '지역사회': 'FAMILY', '전체': 'FAMILY',
+};
+
+const TEAM_ID_MAP = {
+  '전략기획팀': 'T01',
+  '성장지원팀': 'T02',
+  '성인지원팀': 'T03',
+  '직업재활팀': 'T04',
+  '지역연계팀': 'T05',
+};
+
+function loadLocalPrograms() {
+  try {
+    const raw = localStorage.getItem(LOCAL_PROGRAMS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalPrograms(list) {
+  localStorage.setItem(LOCAL_PROGRAMS_KEY, JSON.stringify(list));
+}
+
+/** RFC 4180 준수 경량 CSV 파서 (따옴표 안 줄바꿈·쉼표 완벽 지원) */
+function parseCsvMatrix(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  const s = String(text || '').replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell); cell = '';
+      } else if (ch === '\r') {
+        if (s[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else if (ch === '\n') {
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function parseLifecycles(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return ['FAMILY'];
+  if (/^(전\s*생애|전체|모두|공통|누구나|지역사회|지역\s*사회)$/.test(s)) return ['FAMILY'];
+  if (/^성인$/.test(s)) return ['YOUNG_ADULT', 'MIDDLE'];
+  const out = [];
+  for (const part of s.split(/[|·,\/\s]+/).filter(Boolean)) {
+    const code = LIFE_MAP[part.trim()];
+    if (code && !out.includes(code)) out.push(code);
+  }
+  return out.length ? out : ['FAMILY'];
+}
+
+function extractAges(target) {
+  const s = String(target || '');
+  const m = /(\d{1,2})\s*세?\s*[~\-–]\s*(\d{1,3})\s*세/.exec(s);
+  if (m) return { ageMin: Number(m[1]), ageMax: Number(m[2]) };
+  const mMin = /(\d{1,2})\s*세\s*이상/.exec(s);
+  if (mMin) return { ageMin: Number(mMin[1]), ageMax: 120 };
+  const mMax = /(\d{1,2})\s*세\s*이하/.exec(s);
+  if (mMax) return { ageMin: 0, ageMax: Number(mMax[1]) };
+  return { ageMin: null, ageMax: null };
+}
+
+function inferTargetTags(target, content) {
+  const s = `${target || ''} ${content || ''}`;
+  const tags = [];
+  if (/발달장애|지적장애|자폐|경계선|심리운동/.test(s)) tags.push('DD');
+  if (/지체|뇌병변|휠체어/.test(s)) tags.push('PD');
+  if (/시각장애/.test(s)) tags.push('VI');
+  if (/청각|언어장애|수어/.test(s)) tags.push('HI');
+  if (/정신장애/.test(s)) tags.push('MH');
+  if (/가족|보호자|부모/.test(s)) tags.push('FAMILY');
+  if (/지역주민|지역사회/.test(s)) tags.push('RESIDENT');
+  if (!tags.length) tags.push('ALL');
+  return tags;
+}
+
+function parsePeriod(raw) {
+  const s = String(raw || '').replace(/\r\n?/g, '\n').trim();
+  const schedule = s.replace(/\s*\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const mRange = /(\d{1,2})\s*월\s*[~\-–]\s*(\d{1,2})\s*월/.exec(s);
+  if (mRange) {
+    const m1 = Math.max(1, Math.min(12, Number(mRange[1])));
+    const m2 = Math.max(1, Math.min(12, Number(mRange[2])));
+    const lastDay = new Date(Date.UTC(2027, m2, 0)).getUTCDate();
+    return {
+      periodStart: `2027-${String(m1).padStart(2, '0')}-01`,
+      periodEnd: `2027-${String(m2).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+      periodText: schedule,
+      schedule,
+    };
+  }
+  return { periodStart: '', periodEnd: '', periodText: schedule, schedule };
+}
+
+function parseContact(raw) {
+  const s = String(raw || '').replace(/\r\n?/g, ' ').replace(/-{2,}/g, '-').trim();
+  const pm = /(0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4})/.exec(s);
+  const contactPhone = pm ? pm[1].replace(/\s+/g, '-').replace(/-{2,}/g, '-') : CONFIG.ORG_PHONE;
+  const managerName = pm ? s.replace(pm[0], '').replace(/[()·:/\-]/g, ' ').trim() : '';
+  return { managerName, contactPhone };
+}
+
+function isGuideRow(obj) {
+  const life = String(obj['생애주기'] || obj.lifecycle || '').trim();
+  const name = String(obj['프로그램명'] || obj.name || '').trim();
+  if (!life && !name) return true;
+  if (/^생애\s*주기별로/.test(life) || /^프로그램\/서비스\s*명/.test(name)) return true;
+  if (/^예시$/.test(life)) return true;
+  return false;
+}
+
+function normalizeToPublicProgram(rawObj, seqNum) {
+  const name = String(rawObj['프로그램명'] || rawObj.name || '').trim();
+  const rawLife = String(rawObj['생애주기'] || rawObj.lifecycle || '').trim();
+  const content = String(rawObj['내용'] || rawObj.content || '').trim();
+  const easyText = String(rawObj['쉬운설명'] || rawObj.easyText || '').trim();
+  const target = String(rawObj['대상'] || rawObj.target || '').trim();
+  const rawCap = String(rawObj['정원'] || rawObj.capacity || '').trim();
+  const capacity = (!rawCap || rawCap === '-' || rawCap === '없음') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : rawCap);
+  const period = parsePeriod(rawObj['기간'] || rawObj.period || rawObj['운영일정'] || '');
+  const teamName = String(rawObj['사업팀명'] || rawObj.team || '강동어울림복지관').trim();
+  const team = TEAM_ID_MAP[teamName] || teamName;
+  const contact = parseContact(rawObj['문의'] || rawObj.contact || rawObj['문의전화'] || '');
+  const { ageMin, ageMax } = extractAges(target);
+
+  return {
+    id: `L27-${String(seqNum).padStart(4, '0')}`,
+    lifecycle: parseLifecycles(rawLife),
+    lifecycleRaw: rawLife,
+    name,
+    nameShort: name.length > 16 ? name.slice(0, 16) : '',
+    summary: content.replace(/\r?\n/g, ' ').trim().slice(0, 60),
+    content,
+    easyText,
+    target,
+    targetTags: inferTargetTags(target, content),
+    ageMin,
+    ageMax,
+    capacity,
+    periodStart: period.periodStart,
+    periodEnd: period.periodEnd,
+    periodText: period.periodText,
+    schedule: period.schedule,
+    recruitStart: '',
+    recruitEnd: '',
+    team,
+    teamName,
+    managerName: contact.managerName,
+    contactPhone: contact.contactPhone,
+    contactExt: '',
+    location: '',
+    fee: '',
+    imageKey: '',
+    featured: false,
+    sortOrder: seqNum,
+    displayStatus: 'ALWAYS',
+    dday: null,
+    canApply: true,
+    applyBlockedReason: '',
+  };
+}
+
+function upsertLocalList(newItems) {
+  const existing = loadLocalPrograms();
+  let nextSeq = existing.length + 1;
+  let added = 0;
+  let updated = 0;
+
+  for (const raw of newItems) {
+    const idx = existing.findIndex(x => x.name === raw.name && x.teamName === raw.teamName);
+    if (idx >= 0) {
+      existing[idx] = { ...raw, id: existing[idx].id };
+      updated++;
+    } else {
+      existing.push({ ...raw, id: `L27-${String(nextSeq++).padStart(4, '0')}` });
+      added++;
+    }
+  }
+  saveLocalPrograms(existing);
+  return { added, updated, total: existing.length };
+}
+
+function renderLocalList() {
+  const list = loadLocalPrograms();
+  const cntEl = document.getElementById('local-count');
+  const wrap = document.getElementById('local-list-wrap');
+  if (cntEl) cntEl.textContent = String(list.length);
+  if (!wrap) return;
+
+  if (!list.length) {
+    wrap.innerHTML = '<p class="muted">아직 등록된 프로그램이 없어요. 위 탭에서 CSV 파일을 올리거나 직접 입력해 보세요.</p>';
+    return;
+  }
+
+  wrap.innerHTML = `
+    <table class="doc-table">
+      <thead>
+        <tr><th>생애주기</th><th>프로그램명</th><th>대상</th><th>정원</th><th>기간</th><th>사업팀명</th><th>문의</th><th>관리</th></tr>
+      </thead>
+      <tbody>
+        ${list.map(p => `
+          <tr>
+            <td>${escapeHtml(p.lifecycleRaw || p.lifecycle.join('·'))}</td>
+            <td><strong><a href="program.html?id=${encodeURIComponent(p.id)}">${escapeHtml(p.name)}</a></strong></td>
+            <td>${escapeHtml(p.target || '-')}</td>
+            <td>${escapeHtml(p.capacity === 0 ? '제한 없음' : String(p.capacity))}</td>
+            <td>${escapeHtml(p.schedule || p.periodText || '상시')}</td>
+            <td>${escapeHtml(p.teamName)}</td>
+            <td>${escapeHtml(p.contactPhone)}</td>
+            <td><button type="button" class="btn btn--ghost btn--sm" data-del-id="${escapeHtml(p.id)}">삭제</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+
+  wrap.querySelectorAll('[data-del-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const next = loadLocalPrograms().filter(x => x.id !== btn.dataset.delId);
+      saveLocalPrograms(next);
+      renderLocalList();
+      showToast('프로그램을 삭제했어요.');
+    });
+  });
+}
+
+function bindTabs() {
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      tabs.forEach(t => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        const panel = document.getElementById(t.getAttribute('aria-controls'));
+        if (panel) panel.hidden = !on;
+      });
+      if (tab.id === 'tab-list') renderLocalList();
+    });
+  });
+}
+
+function bindCsvUpload() {
+  const input = document.getElementById('csv-file-input');
+  const zone = document.getElementById('csv-dropzone');
+  const out = document.getElementById('csv-result');
+
+  const processFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const buf = reader.result;
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('\uFFFD')) {
+        text = new TextDecoder('euc-kr').decode(buf);
+      }
+      const matrix = parseCsvMatrix(text);
+      let headerIdx = -1;
+      for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+        const joined = (matrix[i] || []).map(c => String(c || '').trim()).join('|');
+        if (joined.includes('프로그램명') && (joined.includes('생애주기') || joined.includes('사업팀명'))) {
+          headerIdx = i;
+          break;
+        }
+      }
+      if (headerIdx < 0) {
+        out.innerHTML = '<div class="error-summary" role="alert">헤더 행(생애주기, 프로그램명 등)을 찾지 못했어요. CSV 파일 형식을 확인해 주세요.</div>';
+        return;
+      }
+
+      const headers = matrix[headerIdx].map(h => String(h || '').trim());
+      const items = [];
+      let skipped = 0;
+      let seq = 1;
+
+      for (let r = headerIdx + 1; r < matrix.length; r++) {
+        const cells = matrix[r] || [];
+        const obj = {};
+        let hasAny = false;
+        for (let c = 0; c < headers.length; c++) {
+          if (!headers[c]) continue;
+          const v = cells[c] == null ? '' : String(cells[c]);
+          if (v.trim()) hasAny = true;
+          obj[headers[c]] = v;
+        }
+        if (!hasAny) continue;
+        if (isGuideRow(obj)) { skipped++; continue; }
+        if (!String(obj['프로그램명'] || obj.name || '').trim()) { skipped++; continue; }
+        items.push(normalizeToPublicProgram(obj, seq++));
+      }
+
+      if (!items.length) {
+        out.innerHTML = '<div class="error-summary" role="alert">등록할 프로그램 행이 없어요.</div>';
+        return;
+      }
+
+      const stat = upsertLocalList(items);
+      renderLocalList();
+      showToast(`CSV 자동 등록 완료! 신규 ${stat.added}건 · 업데이트 ${stat.updated}건`, 'success');
+      out.innerHTML = `
+        <div class="callout" style="margin-top:var(--space-4)">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-check-circle"></use></svg>
+          <div>
+            <strong>${items.length}개 프로그램이 자동 등록되었어요!</strong> (신규 ${stat.added}건, 덮어쓰기 ${stat.updated}건, 안내·예시 제외 ${skipped}건)<br>
+            <a href="programs.html" style="font-weight:700">지금 바로 홈페이지 목록에서 확인하기 →</a>
+          </div>
+        </div>
+      `;
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  input.addEventListener('change', (e) => processFile(e.target.files[0]));
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.style.borderColor = 'var(--blue-600)'; });
+  zone.addEventListener('dragleave', () => { zone.style.borderColor = 'var(--blue-300)'; });
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.style.borderColor = 'var(--blue-300)';
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      processFile(e.dataTransfer.files[0]);
+    }
+  });
+}
+
+function bindManualForm() {
+  const form = document.getElementById('manual-program-form');
+  if (!form) return;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const obj = {};
+    fd.forEach((v, k) => { obj[k] = String(v); });
+    const item = normalizeToPublicProgram(obj, 1);
+    const stat = upsertLocalList([item]);
+    form.reset();
+    renderLocalList();
+    showToast(`‘${item.name}’ 프로그램이 등록되었어요! (총 ${stat.total}개)`, 'success');
+  });
+}
+
+function bindListTools() {
+  document.getElementById('btn-export-csv').addEventListener('click', () => {
+    const list = loadLocalPrograms();
+    if (!list.length) { showToast('내려받을 프로그램이 없어요.'); return; }
+    const escCsv = (v) => {
+      const s = String(v == null ? '' : v);
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = ['생애주기,프로그램명,내용,대상,정원,기간,사업팀명,문의'];
+    for (const p of list) {
+      lines.push([
+        p.lifecycleRaw || p.lifecycle.join('·'),
+        p.name,
+        p.content,
+        p.target,
+        p.capacity === 0 ? '-' : p.capacity,
+        p.schedule || p.periodText || '상시',
+        p.teamName,
+        p.contactPhone,
+      ].map(escCsv).join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '강동어울림_2027_프로그램목록.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  document.getElementById('btn-clear-local').addEventListener('click', () => {
+    if (!confirm('브라우저에 등록된 프로그램 목록을 모두 비울까요?')) return;
+    localStorage.removeItem(LOCAL_PROGRAMS_KEY);
+    renderLocalList();
+    showToast('등록 목록을 비웠어요.');
+  });
+}
+
+function init() {
+  initChrome();
+  const gasLink = document.getElementById('open-gas-console');
+  if (gasLink && CONFIG.ADMIN_URL) {
+    gasLink.href = CONFIG.ADMIN_URL;
+    gasLink.hidden = false;
+  }
+  bindTabs();
+  bindCsvUpload();
+  bindManualForm();
+  bindListTools();
+  renderLocalList();
+}
+
+init();

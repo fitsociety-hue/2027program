@@ -6,6 +6,29 @@ import { CONFIG } from './config.js';
 
 const KEY_PROGRAMS = 'awl.programs.v1';
 const KEY_META = 'awl.meta.v1';
+const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
+
+function readLocalAdminPrograms() {
+  try {
+    const raw = localStorage.getItem(KEY_LOCAL_PROGRAMS);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeWithLocal(serverList) {
+  const local = readLocalAdminPrograms();
+  if (!local.length) return serverList;
+  const out = [...serverList];
+  for (const item of local) {
+    if (!out.some(p => p.id === item.id || (p.name === item.name && p.teamName === item.teamName))) {
+      out.push(item);
+    }
+  }
+  return out;
+}
 
 let fallbackMetaPromise = null;
 let inflightPrograms = null;
@@ -120,7 +143,7 @@ export async function getPrograms({ onUpdate, force = false } = {}) {
   const isFresh = hasCached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
 
   if (!force && isFresh) {
-    return { programs: cached.programs, version: cached.version || 0, fromCache: true };
+    return { programs: mergeWithLocal(cached.programs), version: cached.version || 0, fromCache: true };
   }
 
   const fetchLatest = () => {
@@ -130,12 +153,12 @@ export async function getPrograms({ onUpdate, force = false } = {}) {
         .then(data => {
           if (data && data.notModified && hasCached) {
             writeCache(KEY_PROGRAMS, { version: cached.version, programs: cached.programs });
-            return { programs: cached.programs, version: cached.version, fromCache: true, notModified: true };
+            return { programs: mergeWithLocal(cached.programs), version: cached.version, fromCache: true, notModified: true };
           }
           const list = Array.isArray(data && data.programs) ? data.programs : [];
           const ver = Number(data && data.version) || 0;
           writeCache(KEY_PROGRAMS, { version: ver, programs: list });
-          return { programs: list, version: ver, fromCache: false };
+          return { programs: mergeWithLocal(list), version: ver, fromCache: false };
         })
         .finally(() => { inflightPrograms = null; });
     }
@@ -148,16 +171,27 @@ export async function getPrograms({ onUpdate, force = false } = {}) {
         if (res && !res.notModified && onUpdate) onUpdate(res);
       })
       .catch(() => {});
-    return { programs: cached.programs, version: cached.version || 0, fromCache: true };
+    return { programs: mergeWithLocal(cached.programs), version: cached.version || 0, fromCache: true };
   }
 
-  return await fetchLatest();
+  try {
+    return await fetchLatest();
+  } catch (err) {
+    const localOnly = readLocalAdminPrograms();
+    if (localOnly.length) {
+      return { programs: localOnly, version: 0, fromCache: true };
+    }
+    throw err;
+  }
 }
 
-/** 단건 프로그램 조회 (캐시 우선 확인 후 서버 조회) */
+/** 단건 프로그램 조회 (캐시·로컬 우선 확인 후 서버 조회) */
 export async function getProgramById(id, { onUpdate } = {}) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw Object.assign(new Error('프로그램 정보가 없어요.'), { code: 'NOT_FOUND' });
+
+  const localHit = readLocalAdminPrograms().find(p => p.id === cleanId);
+  if (localHit) return localHit;
 
   const cached = readCache(KEY_PROGRAMS);
   const hit = cached && Array.isArray(cached.programs)
