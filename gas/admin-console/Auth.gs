@@ -152,8 +152,12 @@ function updateMyProfile(patch) {
     throw new Error('직통전화번호는 숫자와 하이픈(-)으로 입력해 주세요.');
   }
   if (nextTeam) {
-    var teams = readSheetObjects_(ss, 'Teams').map(function (t) { return String(t.teamName || '').trim(); });
-    if (teams.length && teams.indexOf(nextTeam) < 0) {
+    var validTeams = ['지역연계팀', '맞춤지원팀', '건강문화팀', '성장지원팀', '전략기획팀', '미래경영팀'];
+    readSheetObjects_(ss, 'Teams').forEach(function (t) {
+      var tn = String(t.teamName || '').trim();
+      if (tn && validTeams.indexOf(tn) < 0) validTeams.push(tn);
+    });
+    if (validTeams.indexOf(nextTeam) < 0) {
       throw new Error('등록된 사업팀을 선택해 주세요.');
     }
   }

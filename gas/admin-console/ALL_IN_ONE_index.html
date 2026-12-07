@@ -124,6 +124,18 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
+  var DEFAULT_TEAM_NAMES = ['지역연계팀', '맞춤지원팀', '건강문화팀', '성장지원팀', '전략기획팀', '미래경영팀'];
+  function getTeamOptionsHtml(selectedTeam) {
+    var names = DEFAULT_TEAM_NAMES.slice();
+    ((boot && boot.teams) || []).forEach(function (t) {
+      var n = String((t && t.teamName) || '').trim();
+      if (n && names.indexOf(n) < 0) names.push(n);
+    });
+    return names.map(function (n) {
+      return '<option value="' + esc(n) + '"' + (selectedTeam === n ? ' selected' : '') + '>' + esc(n) + '</option>';
+    }).join('');
+  }
+
   function renderGate() {
     var u = boot.user;
     if (u.role === 'PENDING') {
@@ -134,9 +146,7 @@
       appEl.innerHTML = '<div class="card gate"><h1>이용이 중지된 계정이에요</h1><p>관리자에게 문의해 주세요.</p></div>';
       return;
     }
-    var teamOpts = (boot.teams || []).map(function (t) {
-      return '<option value="' + esc(t.teamName) + '">' + esc(t.teamName) + '</option>';
-    }).join('');
+    var teamOpts = getTeamOptionsHtml('');
     var posOpts = ['팀원', '팀장', '사무국장', '관장'].map(function (p) {
       return '<option value="' + p + '">' + p + '</option>';
     }).join('');
@@ -216,10 +226,7 @@
   function renderProfile() {
     var view = document.getElementById('view');
     var u = boot.user;
-    var teamOpts = (boot.teams || []).map(function (t) {
-      var sel = u.team === t.teamName ? ' selected' : '';
-      return '<option value="' + esc(t.teamName) + '"' + sel + '>' + esc(t.teamName) + '</option>';
-    }).join('');
+    var teamOpts = getTeamOptionsHtml(u.team);
     var posOpts = ['관장', '사무국장', '팀장', '팀원'].map(function (p) {
       var sel = (u.position || '팀원') === p ? ' selected' : '';
       return '<option value="' + p + '"' + sel + '>' + p + '</option>';
@@ -511,10 +518,7 @@
 
   function openProgramModal(p, onDone) {
     var root = document.getElementById('modal-root');
-    var teamOpts = (boot.teams || []).map(function (t) {
-      var sel = (p.team || boot.user.team) === t.teamName ? ' selected' : '';
-      return '<option value="' + esc(t.teamName) + '"' + sel + '>' + esc(t.teamName) + '</option>';
-    }).join('');
+    var teamOpts = getTeamOptionsHtml(p.team || boot.user.team);
     var rm = p.recruitMode || 'ALWAYS';
     root.innerHTML =
       '<div class="modal-bg"><div class="modal">' +
