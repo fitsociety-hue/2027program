@@ -103,3 +103,58 @@ function registerStaff(form) {
 
   return { ok: true, role: 'PENDING' };
 }
+
+/** 로그인한 직원 본인의 개인 정보(이름 · 사업팀명 · 직통전화번호) 추가 · 수정 · 삭제 */
+function updateMyProfile(patch) {
+  var u = currentUser_();
+  if (u.role === 'UNREGISTERED' || u.role === 'DISABLED') {
+    throw new Error('FORBIDDEN');
+  }
+  var p = patch || {};
+  var ss = getSS_();
+  var sh = ss.getSheetByName('Staff');
+  var rows = readSheetObjects_(ss, 'Staff');
+
+  var targetRow = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].email || '').toLowerCase().trim() === u.email) {
+      targetRow = rows[i];
+      break;
+    }
+  }
+  if (!targetRow) throw new Error('직원 정보를 찾을 수 없습니다.');
+
+  var nextName = p.name !== undefined ? String(p.name || '').trim() : String(targetRow.name || '').trim();
+  var nextTeam = p.team !== undefined ? String(p.team || '').trim() : String(targetRow.team || '').trim();
+  var nextExt  = p.ext  !== undefined ? String(p.ext  || '').trim() : String(targetRow.ext  || '').trim();
+
+  if (nextName && (nextName.length < 2 || nextName.length > 20)) {
+    throw new Error('이름은 2~20자로 입력해 주세요.');
+  }
+  if (nextExt && !/^[0-9\-\s()]{2,20}$/.test(nextExt)) {
+    throw new Error('직통전화번호는 숫자와 하이픈(-)으로 입력해 주세요.');
+  }
+  if (nextTeam) {
+    var teams = readSheetObjects_(ss, 'Teams').map(function (t) { return String(t.teamName || '').trim(); });
+    if (teams.length && teams.indexOf(nextTeam) < 0) {
+      throw new Error('등록된 사업팀을 선택해 주세요.');
+    }
+  }
+
+  sh.getRange(targetRow._row, 2).setValue(safeCell_(nextName));
+  sh.getRange(targetRow._row, 3).setValue(safeCell_(nextTeam));
+  sh.getRange(targetRow._row, 5).setValue(safeCell_(nextExt));
+
+  invalidateStaffCache_(u.email);
+  logAudit_(u.email, 'PROFILE_UPDATE', u.email,
+    '이름:' + (nextName || '(삭제)') + ' / 팀:' + (nextTeam || '(삭제)') + ' / 직통전화:' + (nextExt || '(삭제)'));
+
+  return {
+    email: u.email,
+    name: nextName,
+    team: nextTeam,
+    position: String(targetRow.position || '').trim(),
+    ext: nextExt,
+    role: u.role,
+  };
+}

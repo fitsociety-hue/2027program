@@ -57,7 +57,7 @@
       '<div class="field"><label>이름 *</label><input class="input" name="name" required></div>' +
       '<div class="field"><label>소속 사업팀 *</label><select class="select" name="team" required><option value="">선택</option>' + teamOpts + '</select></div>' +
       '<div class="field"><label>직위</label><input class="input" name="position" placeholder="예: 사회복지사"></div>' +
-      '<div class="field"><label>내선번호</label><input class="input" name="ext" placeholder="예: 201"></div>' +
+      '<div class="field"><label>직통전화번호 (또는 내선)</label><input class="input" name="ext" placeholder="예: 02-478-0741 또는 201"></div>' +
       '<button type="submit" class="btn btn--primary">가입 승인 요청</button>' +
       '</form></div>';
     document.getElementById('signup-form').addEventListener('submit', function (e) {
@@ -80,6 +80,7 @@
       { id: 'dashboard', label: '📊 대시보드' },
       { id: 'programs', label: '📋 프로그램 관리' },
       { id: 'applications', label: '📩 신청 관리' },
+      { id: 'profile', label: '👤 내 정보 설정' },
     ];
     if (isTeamAdmin) nav.push({ id: 'csv', label: '📥 CSV 일괄 등록' });
     if (isTeamAdmin) nav.push({ id: 'settings', label: '⚙️ 알림 · 설정' });
@@ -113,11 +114,83 @@
 
     if (state.page === 'app' || state.page === 'applications') renderApplications();
     else if (state.page === 'programs') renderPrograms();
+    else if (state.page === 'profile') renderProfile();
     else if (state.page === 'csv') renderCsv();
     else if (state.page === 'settings') renderSettings();
     else if (state.page === 'staff') renderStaff();
     else if (state.page === 'audit') renderAudit();
     else renderDashboard();
+  }
+
+  function renderProfile() {
+    var view = document.getElementById('view');
+    var u = boot.user;
+    var teamOpts = (boot.teams || []).map(function (t) {
+      var sel = u.team === t.teamName ? ' selected' : '';
+      return '<option value="' + esc(t.teamName) + '"' + sel + '>' + esc(t.teamName) + '</option>';
+    }).join('');
+
+    view.innerHTML =
+      '<div class="page-bar"><h1>내 정보 설정</h1></div>' +
+      '<div class="card" style="max-width:640px">' +
+        '<p style="margin-top:0;color:var(--gray-600)">구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 자동 로그인되었습니다. 이름, 사업팀명, 직통전화번호를 추가·수정·삭제할 수 있습니다.</p>' +
+        '<form id="profile-form">' +
+          '<div class="field">' +
+            '<label for="pf-name">이름</label>' +
+            '<div class="btn-row">' +
+              '<input id="pf-name" class="input" name="name" maxlength="20" placeholder="이름 입력 (예: 홍길동)" value="' + esc(u.name) + '" style="flex:1">' +
+              '<button type="button" class="btn btn--danger btn--sm" data-clear="pf-name" title="이름 삭제">삭제</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="pf-team">사업팀명</label>' +
+            '<div class="btn-row">' +
+              '<select id="pf-team" class="select" name="team" style="flex:1"><option value="">소속 팀 없음</option>' + teamOpts + '</select>' +
+              '<button type="button" class="btn btn--danger btn--sm" data-clear="pf-team" title="사업팀명 삭제">삭제</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="pf-ext">직통전화번호</label>' +
+            '<div class="btn-row">' +
+              '<input id="pf-ext" class="input" name="ext" maxlength="20" placeholder="예: 02-478-0741 또는 내선 201" value="' + esc(u.ext) + '" style="flex:1">' +
+              '<button type="button" class="btn btn--danger btn--sm" data-clear="pf-ext" title="직통전화번호 삭제">삭제</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="btn-row" style="justify-content:space-between;margin-top:18px">' +
+            '<button type="button" class="btn btn--danger" id="pf-clear-all">전체 비우기</button>' +
+            '<button type="submit" class="btn btn--primary" id="pf-save">저장하기</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+
+    view.querySelectorAll('[data-clear]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var el = document.getElementById(btn.dataset.clear);
+        if (el) { el.value = ''; el.focus(); }
+      });
+    });
+
+    document.getElementById('pf-clear-all').addEventListener('click', function () {
+      if (!confirm('이름, 사업팀명, 직통전화번호를 모두 삭제(비우기)하고 저장할까요?')) return;
+      saveProfile({ name: '', team: '', ext: '' });
+    });
+
+    document.getElementById('profile-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      saveProfile({
+        name: document.getElementById('pf-name').value.trim(),
+        team: document.getElementById('pf-team').value.trim(),
+        ext: document.getElementById('pf-ext').value.trim(),
+      });
+    });
+
+    function saveProfile(patch) {
+      call('updateMyProfile', patch).then(function (updated) {
+        boot.user = updated;
+        toast('개인 정보를 저장했어요.');
+        renderShell();
+      }).catch(function (err) { toast(err.message, true); });
+    }
   }
 
   function renderDashboard() {
@@ -246,7 +319,7 @@
         '<div class="field"><label>운영 일정</label><input class="input" name="schedule" placeholder="예: 매주 화 14:00~16:00" value="' + esc(p.schedule) + '"></div>' +
         '<div class="field"><label>장소 / 이용료</label><div class="grid-2"><input class="input" name="location" placeholder="장소" value="' + esc(p.location) + '"><input class="input" name="fee" placeholder="이용료(무료 등)" value="' + esc(p.fee) + '"></div></div>' +
         '<div class="field"><label>담당자 *</label><input class="input" name="managerName" value="' + esc(p.managerName || boot.user.name) + '"></div>' +
-        '<div class="field"><label>문의 전화 / 내선</label><div class="grid-2"><input class="input" name="contactPhone" value="' + esc(p.contactPhone || boot.orgPhone) + '"><input class="input" name="contactExt" placeholder="내선" value="' + esc(p.contactExt) + '"></div></div>' +
+        '<div class="field"><label>문의 전화 / 내선</label><div class="grid-2"><input class="input" name="contactPhone" value="' + esc(p.contactPhone || boot.user.ext || boot.orgPhone) + '"><input class="input" name="contactExt" placeholder="내선" value="' + esc(p.contactExt) + '"></div></div>' +
       '</div>' +
       '<div class="field"><label>한줄 요약 (60자 이내)</label><input class="input" name="summary" maxlength="60" value="' + esc(p.summary) + '"></div>' +
       '<div class="field"><label>상세 내용 *</label><textarea class="textarea" name="content">' + esc(p.content) + '</textarea></div>' +
