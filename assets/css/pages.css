@@ -88,15 +88,15 @@
   .hero__art { display: block; }
 }
 
-/* 생애주기 타일 (모바일 4+3 / 태블릿~PC 7열) */
+/* 카테고리 타일 (모바일 2~3열 / 태블릿~PC 5열) */
 .life-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
   gap: var(--space-3);
   list-style: none;
 }
 @media (min-width: 48rem) {
-  .life-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-4); }
+  .life-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4); }
 }
 .life-tile {
   display: flex;

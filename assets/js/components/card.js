@@ -5,17 +5,23 @@ import { escapeHtml, safeKoreanHtml, formatSlashTitle } from '../utils/korean.js
 import { fmtPeriodShort, capacityText, ddayText } from '../utils/format.js';
 
 const LIFE_MAP = {
-  INFANT:      { label: '영유아',      icon: 'infant' },
-  CHILD:       { label: '아동',        icon: 'child' },
-  YOUTH:       { label: '청소년',      icon: 'youth' },
-  YOUNG_ADULT: { label: '청년',        icon: 'young_adult' },
-  MIDDLE:      { label: '중장년',      icon: 'middle' },
-  SENIOR:      { label: '어르신',      icon: 'senior' },
-  FAMILY:      { label: '가족·전생애', icon: 'family' },
+  INFANT_CHILD:  { label: '영유아·아동', icon: 'child' },
+  YOUTH_ADULT:   { label: '청·장년',     icon: 'young_adult' },
+  MIDDLE_SENIOR: { label: '중·고령',     icon: 'senior' },
+  ALL_AGE:       { label: '전연령',      icon: 'family' },
+  COMMUNITY:     { label: '지역사회',    icon: 'community' },
+  // 기존 7단계 코드 하위 호환
+  INFANT:      { label: '영유아·아동', icon: 'infant' },
+  CHILD:       { label: '영유아·아동', icon: 'child' },
+  YOUTH:       { label: '청·장년',     icon: 'youth' },
+  YOUNG_ADULT: { label: '청·장년',     icon: 'young_adult' },
+  MIDDLE:      { label: '중·고령',     icon: 'middle' },
+  SENIOR:      { label: '중·고령',     icon: 'senior' },
+  FAMILY:      { label: '전연령',      icon: 'family' },
 };
 
 export function lifecycleInfo(code) {
-  return LIFE_MAP[code] || LIFE_MAP.FAMILY;
+  return LIFE_MAP[code] || LIFE_MAP.ALL_AGE;
 }
 
 export function thumbSrcForProgram(p) {

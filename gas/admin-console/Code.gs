@@ -158,13 +158,11 @@ function setupSheets() {
   var codeSh = ss.getSheetByName('Codes');
   if (codeSh.getLastRow() < 2) {
     var seedCodes = [
-      ['LIFECYCLE','INFANT','영유아','영유아','infant','0~6세',1],
-      ['LIFECYCLE','CHILD','아동','아동','child','7~12세',2],
-      ['LIFECYCLE','YOUTH','청소년','청소년','youth','13~18세',3],
-      ['LIFECYCLE','YOUNG_ADULT','청년','청년','young_adult','19~34세',4],
-      ['LIFECYCLE','MIDDLE','중장년','중장년','middle','35~64세',5],
-      ['LIFECYCLE','SENIOR','어르신','어르신','senior','65세~',6],
-      ['LIFECYCLE','FAMILY','가족·전생애','가족','family','전 연령',7],
+      ['LIFECYCLE','INFANT_CHILD','영유아·아동','영유아·아동','child','0~12세',1],
+      ['LIFECYCLE','YOUTH_ADULT','청·장년','청·장년','young_adult','13~49세',2],
+      ['LIFECYCLE','MIDDLE_SENIOR','중·고령','중·고령','senior','50세 이상',3],
+      ['LIFECYCLE','ALL_AGE','전연령','전연령','family','누구나',4],
+      ['LIFECYCLE','COMMUNITY','지역사회','지역사회','community','지역·함께',5],
       ['TARGET','DD','발달장애','발달장애','dd','',1],
       ['TARGET','PD','지체·뇌병변','지체·뇌병변','pd','',2],
       ['TARGET','VI','시각장애','시각','vi','',3],

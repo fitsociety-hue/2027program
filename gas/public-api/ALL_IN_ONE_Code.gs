@@ -354,17 +354,22 @@ function buildPublicPrograms_(ss, settings) {
     var teamName = teamById[rawTeam] || rawTeam;
 
     var lifeNameToCode = {
-      '영유아': 'INFANT', '아동': 'CHILD', '청소년': 'YOUTH', '청년': 'YOUNG_ADULT',
-      '중장년': 'MIDDLE', '어르신': 'SENIOR', '가족': 'FAMILY', '가족·전생애': 'FAMILY',
-      '전생애': 'FAMILY', '지역사회': 'FAMILY'
+      '영유아·아동': 'INFANT_CHILD', '영유아•아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD',
+      '청·장년': 'YOUTH_ADULT', '청•장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT',
+      '중·고령': 'MIDDLE_SENIOR', '중•고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR',
+      '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족': 'ALL_AGE', '가족·전생애': 'ALL_AGE',
+      '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY'
     };
-    var lifeArr = String(p.lifecycle || '')
-      .split(/[|·,\/]/)
-      .map(function (s) {
-        var t = s.trim();
-        return lifeNameToCode[t] || t;
-      })
-      .filter(Boolean);
+    var rawLifeNorm = String(p.lifecycle || '').trim().replace(/[•·]/g, '·');
+    var lifeArr = lifeNameToCode[rawLifeNorm]
+      ? [lifeNameToCode[rawLifeNorm]]
+      : rawLifeNorm
+          .split(/[|·,\/]/)
+          .map(function (s) {
+            var t = s.trim();
+            return lifeNameToCode[t] || t;
+          })
+          .filter(Boolean);
     var tagArr = String(p.targetTags || '').split(/[|·,\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
 
     var pStart = fmtDateVal_(p.periodStart);

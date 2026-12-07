@@ -91,13 +91,30 @@ const STATUS_RANK = {
   CLOSED: 6,
 };
 
+/** 카테고리 호환 매핑 (새 5개 카테고리 + 기존 7단계 코드 모두 매칭) */
+const LIFE_EQUIV = {
+  INFANT_CHILD:  ['INFANT_CHILD', 'INFANT', 'CHILD'],
+  YOUTH_ADULT:   ['YOUTH_ADULT', 'YOUTH', 'YOUNG_ADULT'],
+  MIDDLE_SENIOR: ['MIDDLE_SENIOR', 'MIDDLE', 'SENIOR'],
+  ALL_AGE:       ['ALL_AGE', 'FAMILY'],
+  COMMUNITY:     ['COMMUNITY'],
+  INFANT:        ['INFANT', 'INFANT_CHILD'],
+  CHILD:         ['CHILD', 'INFANT_CHILD'],
+  YOUTH:         ['YOUTH', 'YOUTH_ADULT'],
+  YOUNG_ADULT:   ['YOUNG_ADULT', 'YOUTH_ADULT'],
+  MIDDLE:        ['MIDDLE', 'MIDDLE_SENIOR'],
+  SENIOR:        ['SENIOR', 'MIDDLE_SENIOR'],
+  FAMILY:        ['FAMILY', 'ALL_AGE'],
+};
+
 /** 프로그램 목록 필터링 + 정렬 */
 export function filterAndSortPrograms(programs, filters) {
   const list = Array.isArray(programs) ? programs : [];
   const filtered = list.filter(p => {
     if (filters.life) {
       const lifeArr = Array.isArray(p.lifecycle) ? p.lifecycle : [];
-      if (!lifeArr.includes(filters.life)) return false;
+      const accepted = LIFE_EQUIV[filters.life] || [filters.life];
+      if (!lifeArr.some(code => accepted.includes(code))) return false;
     }
     if (filters.team) {
       if (p.team !== filters.team && p.teamName !== filters.team) return false;

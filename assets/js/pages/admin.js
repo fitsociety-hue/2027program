@@ -10,13 +10,11 @@ import { escapeHtml } from '../utils/korean.js';
 export const LOCAL_PROGRAMS_KEY = 'awl.local.programs.v1';
 
 const LIFE_MAP = {
-  'INFANT': 'INFANT', '영유아': 'INFANT',
-  'CHILD': 'CHILD', '아동': 'CHILD',
-  'YOUTH': 'YOUTH', '청소년': 'YOUTH',
-  'YOUNG_ADULT': 'YOUNG_ADULT', '청년': 'YOUNG_ADULT',
-  'MIDDLE': 'MIDDLE', '중장년': 'MIDDLE',
-  'SENIOR': 'SENIOR', '어르신': 'SENIOR', '노인': 'SENIOR',
-  'FAMILY': 'FAMILY', '가족': 'FAMILY', '가족·전생애': 'FAMILY', '전생애': 'FAMILY', '지역사회': 'FAMILY', '전체': 'FAMILY',
+  'INFANT_CHILD': 'INFANT_CHILD', '영유아·아동': 'INFANT_CHILD', '영유아•아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD', 'INFANT': 'INFANT_CHILD', 'CHILD': 'INFANT_CHILD',
+  'YOUTH_ADULT': 'YOUTH_ADULT', '청·장년': 'YOUTH_ADULT', '청•장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT', 'YOUTH': 'YOUTH_ADULT', 'YOUNG_ADULT': 'YOUTH_ADULT',
+  'MIDDLE_SENIOR': 'MIDDLE_SENIOR', '중·고령': 'MIDDLE_SENIOR', '중•고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR', 'MIDDLE': 'MIDDLE_SENIOR', 'SENIOR': 'MIDDLE_SENIOR',
+  'ALL_AGE': 'ALL_AGE', '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족': 'ALL_AGE', '가족·전생애': 'ALL_AGE', '전체': 'ALL_AGE', 'FAMILY': 'ALL_AGE',
+  'COMMUNITY': 'COMMUNITY', '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY',
 };
 
 const TEAM_ID_MAP = {
@@ -82,15 +80,15 @@ function parseCsvMatrix(text) {
 
 function parseLifecycles(raw) {
   const s = String(raw || '').trim();
-  if (!s) return ['FAMILY'];
-  if (/^(전\s*생애|전체|모두|공통|누구나|지역사회|지역\s*사회)$/.test(s)) return ['FAMILY'];
-  if (/^성인$/.test(s)) return ['YOUNG_ADULT', 'MIDDLE'];
+  if (!s) return ['ALL_AGE'];
+  const normalized = s.replace(/[•·]/g, '·');
+  if (LIFE_MAP[normalized]) return [LIFE_MAP[normalized]];
   const out = [];
-  for (const part of s.split(/[|·,\/\s]+/).filter(Boolean)) {
+  for (const part of normalized.split(/[|·,\/\s]+/).filter(Boolean)) {
     const code = LIFE_MAP[part.trim()];
     if (code && !out.includes(code)) out.push(code);
   }
-  return out.length ? out : ['FAMILY'];
+  return out.length ? out : ['ALL_AGE'];
 }
 
 function extractAges(target) {

@@ -1,12 +1,10 @@
 {
   "lifecycles": [
-    { "code": "INFANT",      "label": "영유아",      "shortLabel": "영유아", "ageText": "0~6세",    "ageMin": 0,  "ageMax": 6,   "icon": "infant" },
-    { "code": "CHILD",       "label": "아동",        "shortLabel": "아동",   "ageText": "7~12세",   "ageMin": 7,  "ageMax": 12,  "icon": "child" },
-    { "code": "YOUTH",       "label": "청소년",      "shortLabel": "청소년", "ageText": "13~18세",  "ageMin": 13, "ageMax": 18,  "icon": "youth" },
-    { "code": "YOUNG_ADULT", "label": "청년",        "shortLabel": "청년",   "ageText": "19~34세",  "ageMin": 19, "ageMax": 34,  "icon": "young_adult" },
-    { "code": "MIDDLE",      "label": "중장년",      "shortLabel": "중장년", "ageText": "35~64세",  "ageMin": 35, "ageMax": 64,  "icon": "middle" },
-    { "code": "SENIOR",      "label": "어르신",      "shortLabel": "어르신", "ageText": "65세~",    "ageMin": 65, "ageMax": 120, "icon": "senior" },
-    { "code": "FAMILY",      "label": "가족·전생애", "shortLabel": "가족",   "ageText": "전 연령",  "ageMin": 0,  "ageMax": 120, "icon": "family" }
+    { "code": "INFANT_CHILD",  "label": "영유아·아동", "shortLabel": "영유아·아동", "ageText": "0~12세",     "ageMin": 0,  "ageMax": 12,  "icon": "child" },
+    { "code": "YOUTH_ADULT",   "label": "청·장년",     "shortLabel": "청·장년",     "ageText": "13~49세",    "ageMin": 13, "ageMax": 49,  "icon": "young_adult" },
+    { "code": "MIDDLE_SENIOR", "label": "중·고령",     "shortLabel": "중·고령",     "ageText": "50세 이상",  "ageMin": 50, "ageMax": 120, "icon": "senior" },
+    { "code": "ALL_AGE",       "label": "전연령",      "shortLabel": "전연령",      "ageText": "누구나",     "ageMin": 0,  "ageMax": 120, "icon": "family" },
+    { "code": "COMMUNITY",     "label": "지역사회",    "shortLabel": "지역사회",    "ageText": "지역·함께",  "ageMin": 0,  "ageMax": 120, "icon": "community" }
   ],
   "targets": [
     { "code": "DD",       "label": "발달장애",     "shortLabel": "발달장애", "icon": "dd" },

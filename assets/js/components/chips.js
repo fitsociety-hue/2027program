@@ -30,7 +30,7 @@ export function renderActiveFilterChips(filters, meta) {
   const ageMap = Object.fromEntries((meta.ageGroups || []).map(x => [x.code, x.label]));
 
   if (filters.life) {
-    chips.push({ key: 'life', label: `생애주기: ${lifeMap[filters.life] || filters.life}` });
+    chips.push({ key: 'life', label: `카테고리: ${lifeMap[filters.life] || filters.life}` });
   }
   if (filters.team) {
     chips.push({ key: 'team', label: `사업팀: ${teamMap[filters.team] || filters.team}` });

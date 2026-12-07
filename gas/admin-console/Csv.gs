@@ -7,27 +7,21 @@ var STATUS_LABEL_TO_CODE_ = {
   'DRAFT': 'DRAFT', 'PUBLISHED': 'PUBLISHED', 'ON_HOLD': 'ON_HOLD', 'CLOSED': 'CLOSED',
 };
 
-/** 생애주기 한글/복수 표기 → 표준 코드 배열 */
+/** 생애주기/카테고리 한글/복수 표기 → 표준 코드 배열 */
 function parseLifecyclesCsv_(raw, lifeMap) {
-  var s = String(raw || '').trim();
+  var s = String(raw || '').trim().replace(/[•·]/g, '·');
   if (!s) return [];
-  // 특수 별칭 처리
-  if (/^(전\s*생애|전체|모두|공통|누구나|지역사회|지역\s*사회)$/.test(s)) return ['FAMILY'];
-  if (/^성인$/.test(s)) return ['YOUNG_ADULT', 'MIDDLE'];
+  if (lifeMap[s]) return [lifeMap[s]];
+  if (/^(지역사회|지역\s*사회|지역주민)$/.test(s)) return ['COMMUNITY'];
+  if (/^(전\s*연령|전\s*생애|전체|모두|공통|누구나)$/.test(s)) return ['ALL_AGE'];
+  if (/^(영유아·아동|영유아|아동)$/.test(s)) return ['INFANT_CHILD'];
+  if (/^(청·장년|청소년|청년|장년|성인)$/.test(s)) return ['YOUTH_ADULT'];
+  if (/^(중·고령|중장년|어르신|고령|노인)$/.test(s)) return ['MIDDLE_SENIOR'];
 
   var parts = s.split(/[|·,\/\s]+/).filter(Boolean);
   var out = [];
   for (var i = 0; i < parts.length; i++) {
     var p = parts[i].trim();
-    if (p === '성인') {
-      if (out.indexOf('YOUNG_ADULT') < 0) out.push('YOUNG_ADULT');
-      if (out.indexOf('MIDDLE') < 0) out.push('MIDDLE');
-      continue;
-    }
-    if (p === '전생애' || p === '전체' || p === '가족' || p === '지역사회') {
-      if (out.indexOf('FAMILY') < 0) out.push('FAMILY');
-      continue;
-    }
     var code = lifeMap[p];
     if (code && out.indexOf(code) < 0) out.push(code);
   }
@@ -119,13 +113,11 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
 
   var codes = readSheetObjects_(ss, 'Codes');
   var lifeMap = {
-    'INFANT': 'INFANT', '영유아': 'INFANT',
-    'CHILD': 'CHILD', '아동': 'CHILD',
-    'YOUTH': 'YOUTH', '청소년': 'YOUTH',
-    'YOUNG_ADULT': 'YOUNG_ADULT', '청년': 'YOUNG_ADULT',
-    'MIDDLE': 'MIDDLE', '중장년': 'MIDDLE',
-    'SENIOR': 'SENIOR', '어르신': 'SENIOR', '노인': 'SENIOR',
-    'FAMILY': 'FAMILY', '가족·전생애': 'FAMILY', '가족': 'FAMILY', '전생애': 'FAMILY',
+    'INFANT_CHILD': 'INFANT_CHILD', '영유아·아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD', 'INFANT': 'INFANT_CHILD', 'CHILD': 'INFANT_CHILD',
+    'YOUTH_ADULT': 'YOUTH_ADULT', '청·장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT', 'YOUTH': 'YOUTH_ADULT', 'YOUNG_ADULT': 'YOUTH_ADULT',
+    'MIDDLE_SENIOR': 'MIDDLE_SENIOR', '중·고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR', 'MIDDLE': 'MIDDLE_SENIOR', 'SENIOR': 'MIDDLE_SENIOR',
+    'ALL_AGE': 'ALL_AGE', '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족': 'ALL_AGE', '가족·전생애': 'ALL_AGE', '전체': 'ALL_AGE', 'FAMILY': 'ALL_AGE',
+    'COMMUNITY': 'COMMUNITY', '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY',
   };
   var targetMap = {};
   codes.forEach(function (c) {

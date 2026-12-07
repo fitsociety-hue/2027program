@@ -38,7 +38,7 @@ function renderFilterGroups(container, state, prefix) {
     </div>
 
     <div class="filter-group">
-      <div class="filter-group__title">생애주기</div>
+      <div class="filter-group__title">카테고리</div>
       <div class="chip-list">${renderChoiceChips(meta.lifecycles || [], state.life, `${prefix}-life`)}</div>
     </div>
 
