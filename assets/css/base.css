@@ -6,6 +6,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   font-size: 100%;
+  overflow-x: clip;
   scroll-padding-top: calc(var(--header-h) + 1rem);   /* 포커스·앵커가 고정 헤더에 가려지지 않게 */
   scroll-padding-bottom: calc(var(--cta-h) + 1rem);
   -webkit-tap-highlight-color: transparent;
@@ -16,6 +17,9 @@ html[data-fontscale="3"] { font-size: 130%; }
 
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
