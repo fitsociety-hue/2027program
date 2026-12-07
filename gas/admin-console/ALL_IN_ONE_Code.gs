@@ -802,21 +802,134 @@ function duplicateProgram(id) {
 
 // ==================== Csv.gs ====================
 /**
- * Csv.gs — CSV 일괄 업로드(검증 · 업서트 · 일괄 setValues) 및 내보내기
+ * Csv.gs — CSV 일괄 자동 등록 (27개 상세 양식 + 8개 간편 양식 모두 자동 인식)
+ * 간편 양식 8개 항목: 생애주기, 프로그램명, 내용, 대상, 정원, 기간, 사업팀명, 문의
  */
 var STATUS_LABEL_TO_CODE_ = {
   '작성중': 'DRAFT', '게시': 'PUBLISHED', '보류': 'ON_HOLD', '종결': 'CLOSED',
   'DRAFT': 'DRAFT', 'PUBLISHED': 'PUBLISHED', 'ON_HOLD': 'ON_HOLD', 'CLOSED': 'CLOSED',
 };
 
-function importPrograms(rows, mode, dryRun, fileName) {
+/** 생애주기 한글/복수 표기 → 표준 코드 배열 */
+function parseLifecyclesCsv_(raw, lifeMap) {
+  var s = String(raw || '').trim();
+  if (!s) return [];
+  // 특수 별칭 처리
+  if (/^(전\s*생애|전체|모두|공통|누구나)$/.test(s)) return ['FAMILY'];
+  if (/^성인$/.test(s)) return ['YOUNG_ADULT', 'MIDDLE'];
+
+  var parts = s.split(/[|·,\/\s]+/).filter(Boolean);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i].trim();
+    if (p === '성인') {
+      if (out.indexOf('YOUNG_ADULT') < 0) out.push('YOUNG_ADULT');
+      if (out.indexOf('MIDDLE') < 0) out.push('MIDDLE');
+      continue;
+    }
+    if (p === '전생애' || p === '전체' || p === '가족') {
+      if (out.indexOf('FAMILY') < 0) out.push('FAMILY');
+      continue;
+    }
+    var code = lifeMap[p];
+    if (code && out.indexOf(code) < 0) out.push(code);
+  }
+  return out;
+}
+
+/** 대상 텍스트에서 연령(ageMin, ageMax) 자동 추출 (예: "독립보행이 가능한 5세~13세" -> 5, 13) */
+function extractAgesFromTarget_(target) {
+  var s = String(target || '');
+  var m = /(\d{1,2})\s*세?\s*[~\-–]\s*(\d{1,3})\s*세/.exec(s);
+  if (m) return { min: Number(m[1]), max: Number(m[2]) };
+  var mMin = /(\d{1,2})\s*세\s*이상/.exec(s);
+  if (mMin) return { min: Number(mMin[1]), max: 120 };
+  var mMax = /(\d{1,2})\s*세\s*이하/.exec(s);
+  if (mMax) return { min: 0, max: Number(mMax[1]) };
+  return { min: '', max: '' };
+}
+
+/** 대상 텍스트에서 대상유형 코드 자동 추론 */
+function inferTargetTags_(target, content) {
+  var s = String(target || '') + ' ' + String(content || '');
+  var tags = [];
+  if (/발달장애|지적장애|자폐|경계선|심리운동/.test(s)) tags.push('DD');
+  if (/지체|뇌병변|휠체어/.test(s)) tags.push('PD');
+  if (/시각장애/.test(s)) tags.push('VI');
+  if (/청각|언어장애|수어/.test(s)) tags.push('HI');
+  if (/정신장애/.test(s)) tags.push('MH');
+  if (/가족|보호자|부모/.test(s)) tags.push('FAMILY');
+  if (/지역주민/.test(s)) tags.push('RESIDENT');
+  if (!tags.length) tags.push('ALL');
+  return tags.join('|');
+}
+
+/** 단일 '기간' 텍스트("1월 ~ 12월 (격월 1회 진행)")에서 2027년 시작/종료일 및 일정 추출 */
+function parsePeriodField_(rawPeriod) {
+  var s = String(rawPeriod || '').replace(/\r\n?/g, '\n').trim();
+  if (!s) return { start: '', end: '', schedule: '' };
+  var schedule = s.replace(/\s*\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+  // YYYY-MM-DD ~ YYYY-MM-DD
+  var fullRange = /(\d{4}[.\-\/]\d{1,2}[.\-\/]\d{1,2})\s*[~\-–]\s*(\d{4}[.\-\/]\d{1,2}[.\-\/]\d{1,2})/.exec(s);
+  if (fullRange) {
+    return { start: fmtDateVal_(fullRange[1]), end: fmtDateVal_(fullRange[2]), schedule: schedule };
+  }
+  // M월 ~ M월 (2027년 기준 자동 변환)
+  var mRange = /(\d{1,2})\s*월\s*[~\-–]\s*(\d{1,2})\s*월/.exec(s);
+  if (mRange) {
+    var m1 = Math.max(1, Math.min(12, Number(mRange[1])));
+    var m2 = Math.max(1, Math.min(12, Number(mRange[2])));
+    var lastDay = new Date(Date.UTC(2027, m2, 0)).getUTCDate();
+    var start = '2027-' + ('0' + m1).slice(-2) + '-01';
+    var end = '2027-' + ('0' + m2).slice(-2) + '-' + ('0' + lastDay).slice(-2);
+    return { start: start, end: end, schedule: schedule };
+  }
+  return { start: '', end: '', schedule: schedule };
+}
+
+/** 단일 '문의' 텍스트("070-4215-2200" 또는 "홍길동 070-4215-2200")에서 담당자/전화 분리 */
+function parseContactField_(rawContact, fallbackName, fallbackPhone) {
+  var s = String(rawContact || '').replace(/\r\n?/g, ' ').trim();
+  if (!s) return { managerName: fallbackName || '', contactPhone: fallbackPhone || '' };
+  var phoneMatch = /(0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4})/.exec(s);
+  var phone = phoneMatch ? phoneMatch[1].replace(/\s+/g, '-') : (fallbackPhone || '');
+  var rest = phoneMatch ? s.replace(phoneMatch[0], '').replace(/[()·:/\-]/g, ' ').trim() : '';
+  return {
+    managerName: rest || fallbackName || '',
+    contactPhone: phone,
+  };
+}
+
+/** 안내 행 · 예시 행 여부 판별 */
+function isTemplateGuideRow_(r) {
+  var life = String(r.lifecycle || r['생애주기'] || '').trim();
+  var name = String(r.name || r['프로그램명'] || '').trim();
+  if (!life && !name) return true;
+  if (/^생애\s*주기별로/.test(life) || /^프로그램\/서비스\s*명/.test(name)) return true;
+  if (/^예시$/.test(life)) return true;
+  return false;
+}
+
+function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
   var u = requireRole_('TEAM_ADMIN');
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('가져올 데이터가 없습니다.');
   if (rows.length > 500) throw new Error('한 번에 최대 500행까지 가져올 수 있습니다.');
 
   var ss = getSS_();
+  var settings = getSettingsMap_(ss);
+  var fallbackStatus = (defaultStatus === 'DRAFT' || defaultStatus === 'PUBLISHED') ? defaultStatus : 'PUBLISHED';
+
   var codes = readSheetObjects_(ss, 'Codes');
-  var lifeMap = {};
+  var lifeMap = {
+    'INFANT': 'INFANT', '영유아': 'INFANT',
+    'CHILD': 'CHILD', '아동': 'CHILD',
+    'YOUTH': 'YOUTH', '청소년': 'YOUTH',
+    'YOUNG_ADULT': 'YOUNG_ADULT', '청년': 'YOUNG_ADULT',
+    'MIDDLE': 'MIDDLE', '중장년': 'MIDDLE',
+    'SENIOR': 'SENIOR', '어르신': 'SENIOR', '노인': 'SENIOR',
+    'FAMILY': 'FAMILY', '가족·전생애': 'FAMILY', '가족': 'FAMILY', '전생애': 'FAMILY',
+  };
   var targetMap = {};
   codes.forEach(function (c) {
     if (c.group === 'LIFECYCLE') {
@@ -830,37 +943,84 @@ function importPrograms(rows, mode, dryRun, fileName) {
     }
   });
 
+  var teamRows = readSheetObjects_(ss, 'Teams');
   var teamNames = {};
-  readSheetObjects_(ss, 'Teams').forEach(function (t) { teamNames[t.teamName] = t.teamName; });
+  teamRows.forEach(function (t) { teamNames[String(t.teamName || '').trim()] = t; });
 
   var existingRows = readSheetObjects_(ss, 'Programs');
   var existingById = {};
-  existingRows.forEach(function (r) { existingById[String(r.id || '').trim()] = r; });
+  var existingByNameTeam = {};
+  existingRows.forEach(function (r) {
+    var rid = String(r.id || '').trim();
+    if (rid) existingById[rid] = r;
+    var key = String(r.name || '').trim() + '||' + String(r.team || '').trim();
+    if (r.status !== 'DELETED') existingByNameTeam[key] = r;
+  });
 
   var results = [];
   var validItems = [];
+  var newTeamsToAdd = {};
+  var skippedCount = 0;
 
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
+    if (isTemplateGuideRow_(r)) {
+      skippedCount++;
+      results.push({ rowIndex: i + 1, ok: true, skipped: true, name: String(r.name || r['프로그램명'] || '(안내/예시 행)'), errors: ['안내·예시 행 자동 제외'] });
+      continue;
+    }
+
     var errs = [];
     var name = String(r.name || r['프로그램명'] || '').trim();
     if (!name) errs.push('프로그램명 누락');
 
     var rawLife = String(r.lifecycle || r['생애주기'] || '').trim();
-    var mappedLife = rawLife.split(/[|·,\/]/).map(function (s) { return lifeMap[s.trim()] || ''; }).filter(Boolean);
-    if (!mappedLife.length) errs.push('생애주기 값 오류: ' + rawLife);
+    var mappedLife = parseLifecyclesCsv_(rawLife, lifeMap);
+    if (!mappedLife.length) errs.push('생애주기 값 오류: ' + (rawLife || '(비어있음)'));
 
+    var content = String(r.content || r['내용'] || '').trim();
+    var summary = String(r.summary || r['한줄요약'] || '').trim();
+    if (!summary && content) {
+      summary = content.replace(/\r?\n/g, ' ').trim().slice(0, 60);
+    }
+
+    var target = String(r.target || r['대상'] || '').trim();
     var rawTargetTags = String(r.targetTags || r['대상유형'] || '').trim();
     var mappedTags = rawTargetTags
-      ? rawTargetTags.split(/[|·,\/]/).map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean)
-      : [];
+      ? rawTargetTags.split(/[|·,\/]/).map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean).join('|')
+      : inferTargetTags_(target, content);
+
+    var extractedAge = extractAgesFromTarget_(target);
+    var ageMin = r.ageMin !== undefined && r.ageMin !== '' ? r.ageMin : (r['최소연령'] !== undefined && r['최소연령'] !== '' ? r['최소연령'] : extractedAge.min);
+    var ageMax = r.ageMax !== undefined && r.ageMax !== '' ? r.ageMax : (r['최대연령'] !== undefined && r['최대연령'] !== '' ? r['최대연령'] : extractedAge.max);
+
+    // 기간 처리: 상세 양식(기간시작/기간종료/운영일정) 또는 간편 양식(기간) 모두 지원
+    var parsedPeriod = parsePeriodField_(r['기간'] || r.period || '');
+    var periodStart = fmtDateVal_(r.periodStart || r['기간시작']) || parsedPeriod.start;
+    var periodEnd = fmtDateVal_(r.periodEnd || r['기간종료']) || parsedPeriod.end;
+    var schedule = String(r.schedule || r['운영일정'] || parsedPeriod.schedule || '').trim();
 
     var rawTeam = String(r.team || r['사업팀명'] || u.team || '').trim();
-    if (!rawTeam || (!teamNames[rawTeam] && u.role !== 'SUPER_ADMIN')) errs.push('등록되지 않은 사업팀: ' + rawTeam);
-    if (u.role !== 'SUPER_ADMIN' && rawTeam !== u.team) errs.push('본인 소속팀(' + u.team + ')만 업로드 가능');
+    if (!rawTeam) errs.push('사업팀명 누락');
+    if (rawTeam && !teamNames[rawTeam]) {
+      if (u.role === 'SUPER_ADMIN') {
+        newTeamsToAdd[rawTeam] = true;
+      } else {
+        errs.push('등록되지 않은 사업팀: ' + rawTeam);
+      }
+    }
+    if (u.role !== 'SUPER_ADMIN' && rawTeam && rawTeam !== u.team) {
+      errs.push('본인 소속팀(' + u.team + ')만 업로드 가능');
+    }
 
-    var rawStatus = String(r.status || r['상태'] || 'DRAFT').trim();
-    var status = STATUS_LABEL_TO_CODE_[rawStatus] || 'DRAFT';
+    // 문의 처리: 상세 양식(담당자/문의전화) 또는 간편 양식(문의) 모두 지원
+    var teamPhone = (teamNames[rawTeam] && teamNames[rawTeam].phone) || settings.ORG_PHONE || '02-478-0741';
+    var parsedContact = parseContactField_(r['문의'] || r.contact || '', u.name || rawTeam, teamPhone);
+    var managerName = String(r.managerName || r['담당자'] || parsedContact.managerName || '').trim();
+    var contactPhone = String(r.contactPhone || r['문의전화'] || parsedContact.contactPhone || '').trim();
+
+    var rawStatus = String(r.status || r['상태'] || '').trim();
+    var status = rawStatus ? (STATUS_LABEL_TO_CODE_[rawStatus] || fallbackStatus) : fallbackStatus;
 
     var item = {
       id: String(r.id || r['프로그램ID'] || '').trim(),
@@ -868,22 +1028,22 @@ function importPrograms(rows, mode, dryRun, fileName) {
       lifecycle: mappedLife.join('|'),
       name: name,
       nameShort: String(r.nameShort || r['모바일용제목'] || '').trim(),
-      summary: String(r.summary || r['한줄요약'] || '').trim(),
-      content: String(r.content || r['내용'] || '').trim(),
+      summary: summary,
+      content: content,
       easyText: String(r.easyText || r['쉬운설명'] || '').trim(),
-      target: String(r.target || r['대상'] || '').trim(),
-      targetTags: mappedTags.join('|'),
-      ageMin: r.ageMin !== undefined ? r.ageMin : (r['최소연령'] || ''),
-      ageMax: r.ageMax !== undefined ? r.ageMax : (r['최대연령'] || ''),
-      capacity: r.capacity !== undefined ? r.capacity : (r['정원'] || 0),
-      periodStart: fmtDateVal_(r.periodStart || r['기간시작']),
-      periodEnd: fmtDateVal_(r.periodEnd || r['기간종료']),
-      schedule: String(r.schedule || r['운영일정'] || '').trim(),
+      target: target,
+      targetTags: mappedTags,
+      ageMin: ageMin,
+      ageMax: ageMax,
+      capacity: r.capacity !== undefined ? r.capacity : (r['정원'] !== undefined ? r['정원'] : 0),
+      periodStart: periodStart,
+      periodEnd: periodEnd,
+      schedule: schedule,
       recruitStart: fmtDateVal_(r.recruitStart || r['모집시작']),
       recruitEnd: fmtDateVal_(r.recruitEnd || r['모집종료']),
       team: rawTeam,
-      managerName: String(r.managerName || r['담당자'] || u.name).trim(),
-      contactPhone: String(r.contactPhone || r['문의전화'] || '').trim(),
+      managerName: managerName,
+      contactPhone: contactPhone,
       contactExt: String(r.contactExt || r['내선'] || '').trim(),
       location: String(r.location || r['장소'] || '').trim(),
       fee: String(r.fee || r['이용료'] || '').trim(),
@@ -895,24 +1055,46 @@ function importPrograms(rows, mode, dryRun, fileName) {
     if (errs.length) {
       results.push({ rowIndex: i + 1, ok: false, name: name, errors: errs });
     } else {
-      results.push({ rowIndex: i + 1, ok: true, name: name, errors: [] });
+      results.push({ rowIndex: i + 1, ok: true, name: name, team: rawTeam, lifecycle: item.lifecycle, status: status, errors: [] });
       validItems.push(item);
     }
   }
 
   var successCount = validItems.length;
-  var failCount = rows.length - successCount;
+  var failCount = rows.length - successCount - skippedCount;
 
   if (!dryRun && validItems.length > 0) {
+    // SUPER_ADMIN이 신규 팀명이 포함된 CSV를 올리면 Teams 시트에 자동 등록
+    var newTeamNames = Object.keys(newTeamsToAdd);
+    if (newTeamNames.length > 0 && u.role === 'SUPER_ADMIN') {
+      var teamSh = ss.getSheetByName('Teams');
+      var nextOrd = teamRows.length + 1;
+      newTeamNames.forEach(function (tn) {
+        var tid = 'T' + ('00' + nextOrd).slice(-2);
+        var shortN = tn.replace(/팀$/, '').slice(0, 4);
+        var firstItem = validItems.find(function (x) { return x.team === tn; });
+        teamSh.appendRow([tid, safeCell_(tn), safeCell_(shortN), '#2F62B8', 'planning', safeCell_((firstItem && firstItem.contactPhone) || settings.ORG_PHONE || '02-478-0741'), '', 'Y', 'Y', 'Y', nextOrd]);
+        nextOrd++;
+      });
+    }
+
     var sh = ss.getSheetByName('Programs');
     var now = nowISO_();
     var toAppend = [];
 
+    // 일괄 추가용 시작 ID 순번 1회 계산 (중복 ID 방지)
+    var maxNum = 0;
+    existingRows.forEach(function (er) {
+      var m = /^P27-(\d+)$/.exec(String(er.id || '').trim());
+      if (m && Number(m[1]) > maxNum) maxNum = Number(m[1]);
+    });
+
     for (var j = 0; j < validItems.length; j++) {
       var it = validItems[j];
-      var ex = it.id ? existingById[it.id] : null;
+      var ex = it.id ? existingById[it.id] : (mode === 'upsert' ? existingByNameTeam[it.name + '||' + it.team] : null);
       var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
       var capCell = rawCap === '' ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
+
       if (ex && mode === 'upsert') {
         var upd = [
           ex.id, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
@@ -926,7 +1108,8 @@ function importPrograms(rows, mode, dryRun, fileName) {
         ];
         sh.getRange(ex._row, 1, 1, PROG_COLS_.length).setValues([upd]);
       } else {
-        var newId = nextProgramId_(ss);
+        maxNum++;
+        var newId = 'P27-' + ('0000' + maxNum).slice(-4);
         toAppend.push([
           newId, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
@@ -945,12 +1128,12 @@ function importPrograms(rows, mode, dryRun, fileName) {
     bumpDataVersion_(ss);
     var impSh = ss.getSheetByName('ImportLog');
     if (impSh) {
-      impSh.appendRow([now, u.email, safeCell_(fileName || 'upload.csv'), rows.length, successCount, failCount, mode]);
+      impSh.appendRow([now, u.email, safeCell_(fileName || 'upload.csv'), rows.length, successCount, failCount, mode + '/' + fallbackStatus]);
     }
-    logAudit_(u.email, 'IMPORT', '', '성공 ' + successCount + '건 / 실패 ' + failCount + '건');
+    logAudit_(u.email, 'IMPORT', '', '성공 ' + successCount + '건 / 제외 ' + skippedCount + '건 / 실패 ' + failCount + '건');
   }
 
-  return { dryRun: !!dryRun, total: rows.length, success: successCount, fail: failCount, results: results };
+  return { dryRun: !!dryRun, total: rows.length, success: successCount, skipped: skippedCount, fail: failCount, results: results };
 }
 
 function exportPrograms(filter) {
