@@ -126,7 +126,7 @@ function saveProgram(p, expectedUpdatedAt) {
   var now = nowISO_();
   var isNew = !String(p.id || '').trim();
   var status = ['DRAFT', 'PUBLISHED'].indexOf(String(p.status || 'DRAFT')) >= 0 ? p.status : 'DRAFT';
-  var recruitMode = ['ALWAYS', 'UPCOMING', 'CLOSED'].indexOf(String(p.recruitMode || 'ALWAYS')) >= 0 ? p.recruitMode : 'ALWAYS';
+  var recruitMode = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(String(p.recruitMode || 'ALWAYS')) >= 0 ? p.recruitMode : 'ALWAYS';
   var rawCap = String(p.capacity == null ? '' : p.capacity).trim();
   var capVal = (rawCap === '' || rawCap === '-') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 
@@ -216,12 +216,12 @@ function setProgramStatus(id, newStatus, reason) {
   throw new Error('프로그램을 찾을 수 없습니다.');
 }
 
-/** 모집 상태 즉시 변경: 상시모집(ALWAYS) / 모집예정(UPCOMING) / 모집완료(CLOSED) */
+/** 모집 상태 즉시 변경: 모집예정(UPCOMING) / 모집중(OPEN) / 상시모집(ALWAYS) / 모집완료(CLOSED) */
 function setRecruitMode(id, recruitMode) {
   var u = requireRole_('STAFF');
   var mode = String(recruitMode || '').trim().toUpperCase();
-  if (['ALWAYS', 'UPCOMING', 'CLOSED'].indexOf(mode) < 0) {
-    throw new Error('모집 상태는 상시모집, 모집예정, 모집완료 중 하나여야 합니다.');
+  if (['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(mode) < 0) {
+    throw new Error('모집 상태는 모집예정, 모집중, 상시모집, 모집완료 중 하나여야 합니다.');
   }
   var ss = getSS_();
   var sh = ss.getSheetByName('Programs');
@@ -235,12 +235,45 @@ function setRecruitMode(id, recruitMode) {
       sh.getRange(rows[i]._row, 31).setValue(now);
       sh.getRange(rows[i]._row, 32).setValue(u.email);
       bumpDataVersion_(ss);
-      var labels = { ALWAYS: '상시모집', UPCOMING: '모집예정', CLOSED: '모집완료' };
+      var labels = { UPCOMING: '모집예정', OPEN: '모집중', ALWAYS: '상시모집', CLOSED: '모집완료' };
       logAudit_(u.email, 'RECRUIT_MODE', id, rows[i].name + ' -> ' + labels[mode]);
       return { ok: true, recruitMode: mode };
     }
   }
   throw new Error('프로그램을 찾을 수 없습니다.');
+}
+
+/** 선택한 여러 프로그램의 모집 상태 일괄 변경 */
+function bulkSetRecruitMode(ids, recruitMode) {
+  var u = requireRole_('STAFF');
+  var mode = String(recruitMode || '').trim().toUpperCase();
+  if (['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(mode) < 0) {
+    throw new Error('올바른 모집 상태를 선택해 주세요.');
+  }
+  if (!Array.isArray(ids) || !ids.length) throw new Error('선택된 프로그램이 없습니다.');
+  var idSet = {};
+  ids.forEach(function (x) { idSet[String(x || '').trim()] = true; });
+
+  var ss = getSS_();
+  var sh = ss.getSheetByName('Programs');
+  ensureRecruitModeCol_(sh);
+  var rows = readSheetObjects_(ss, 'Programs');
+  var now = nowISO_();
+  var updated = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var rid = String(rows[i].id || '').trim();
+    if (!idSet[rid]) continue;
+    if (!canManageProgram_(u, rows[i])) continue;
+    sh.getRange(rows[i]._row, 33).setValue(mode);
+    sh.getRange(rows[i]._row, 31).setValue(now);
+    sh.getRange(rows[i]._row, 32).setValue(u.email);
+    updated++;
+  }
+  if (updated > 0) {
+    bumpDataVersion_(ss);
+    logAudit_(u.email, 'BULK_RECRUIT_MODE', mode, updated + '건 일괄 변경');
+  }
+  return { ok: true, updated: updated };
 }
 
 function duplicateProgram(id) {

@@ -64,6 +64,17 @@
   th, td { padding: 10px 8px; border-bottom: 1px solid var(--gray-100); text-align: left; vertical-align: middle; }
   th { background: var(--gray-50); color: var(--gray-600); font-weight: 700; font-size: 13px; }
   .table-wrap { overflow-x: auto; }
+  /* 윈도우 탐색기 '자세히' 보기 스타일 1줄 목록 표 */
+  .detail-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; min-width: 980px; }
+  .detail-table th, .detail-table td { padding: 7px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--gray-100); }
+  .detail-table thead th { position: sticky; top: 0; background: var(--blue-50); color: var(--blue-900); border-bottom: 1px solid var(--blue-200); }
+  .detail-table tbody tr:nth-child(even) { background: #FAFBFD; }
+  .detail-table tbody tr:hover { background: #EEF4FC; }
+  .rm-select { min-height: 28px; padding: 2px 6px; font-size: 12px; font-weight: 700; border-radius: 6px; width: 100%; }
+  .rm-select--UPCOMING { background: #EEF4FC; color: #2F62B8; border-color: #BCD2F1; }
+  .rm-select--OPEN     { background: #E9F6EF; color: #1F7A4D; border-color: #BFE3CF; }
+  .rm-select--ALWAYS   { background: #E9F6EF; color: #1F7A4D; border-color: #BFE3CF; }
+  .rm-select--CLOSED   { background: #F1F3F6; color: #556070; border-color: #DCE1EA; }
 
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
   .badge--PUBLISHED, .badge--CONFIRMED { background: var(--success-50); color: var(--success-600); }
@@ -436,11 +447,21 @@
     });
   }
 
+  var LIFE_LABEL_MAP = {
+    INFANT_CHILD: '영유아·아동', YOUTH_ADULT: '청·장년', MIDDLE_SENIOR: '중·고령',
+    ALL_AGE: '전연령', COMMUNITY: '지역사회',
+    INFANT: '영유아', CHILD: '아동', YOUTH: '청소년', YOUNG_ADULT: '청년', MIDDLE: '중장년', SENIOR: '어르신', FAMILY: '전연령'
+  };
+  function formatLifeLabel(raw) {
+    return String(raw || '').split('|').map(function (c) { return LIFE_LABEL_MAP[c.trim()] || c.trim(); }).filter(Boolean).join('·') || '-';
+  }
+
   function recruitModeSelectHtml(id, currentMode) {
     var m = currentMode || 'ALWAYS';
-    return '<select class="select" data-recruit-mode="' + esc(id) + '" style="min-width:110px;min-height:32px;padding:4px 8px;font-size:13px">' +
-      '<option value="ALWAYS"' + (m === 'ALWAYS' ? ' selected' : '') + '>상시모집</option>' +
+    return '<select class="select rm-select rm-select--' + esc(m) + '" data-recruit-mode="' + esc(id) + '" aria-label="모집 상태 선택">' +
       '<option value="UPCOMING"' + (m === 'UPCOMING' ? ' selected' : '') + '>모집예정</option>' +
+      '<option value="OPEN"' + (m === 'OPEN' ? ' selected' : '') + '>모집중</option>' +
+      '<option value="ALWAYS"' + (m === 'ALWAYS' ? ' selected' : '') + '>상시모집</option>' +
       '<option value="CLOSED"' + (m === 'CLOSED' ? ' selected' : '') + '>모집완료</option>' +
     '</select>';
   }
@@ -450,10 +471,11 @@
       sel.addEventListener('change', function () {
         var pid = sel.dataset.recruitMode;
         var mode = sel.value;
+        sel.className = 'select rm-select rm-select--' + mode;
         call('setRecruitMode', pid, mode).then(function () {
-          var labels = { ALWAYS: '상시모집', UPCOMING: '모집예정', CLOSED: '모집완료' };
+          var labels = { UPCOMING: '모집예정', OPEN: '모집중', ALWAYS: '상시모집', CLOSED: '모집완료' };
           toast('모집 상태를 [' + labels[mode] + '](으)로 변경했어요.');
-          if (onChanged) onChanged();
+          if (onChanged) onChanged(pid, mode);
         }).catch(function (e) { toast(e.message, true); });
       });
     });
@@ -569,87 +591,173 @@
 
   function renderPrograms() {
     var view = document.getElementById('view');
-    var isTeamAdmin = boot.user.role === 'TEAM_ADMIN' || boot.user.role === 'SUPER_ADMIN';
+    var u = boot.user;
+    var isSuper = u.role === 'SUPER_ADMIN' || u.position === '관장' || u.position === '사무국장';
+    var isTeamAdmin = isSuper || u.role === 'TEAM_ADMIN' || u.position === '팀장';
+    var scopeLabel = isSuper ? '복지관 전체' : (isTeamAdmin ? (u.team || '소속팀') + ' 전체' : '내 담당');
+    var cachedList = [];
+    var currentStatusParam = '';
+
     view.innerHTML =
-      '<div class="page-bar"><h1>프로그램 관리</h1><div class="btn-row">' +
-      '<button type="button" class="btn btn--primary" id="new-prog-btn">+ 새 프로그램</button>' +
-      (isTeamAdmin ? '<button type="button" class="btn" id="exp-prog-btn">CSV 내보내기</button>' : '') +
-      '</div></div>' +
-      '<div class="card"><div class="btn-row" style="margin-bottom:12px">' +
-      '<input class="input" id="prog-q" placeholder="프로그램명·대상 검색" style="max-width:260px">' +
-      '<select class="select" id="prog-st" style="max-width:160px"><option value="">전체 상태</option><option value="PUBLISHED">게시</option><option value="DRAFT">작성중</option><option value="ON_HOLD">보류</option><option value="CLOSED">종결</option><option value="DELETED">휴지통</option></select>' +
-      '</div><div id="prog-table" class="table-wrap">불러오는 중…</div></div>';
+      '<div class="page-bar">' +
+        '<div><h1>프로그램 관리 <small style="font-size:14px;color:var(--gray-600);font-weight:600">(' + esc(scopeLabel) + ' · 자세히 보기)</small></h1></div>' +
+        '<div class="btn-row">' +
+          '<button type="button" class="btn btn--primary" id="new-prog-btn">+ 새 프로그램</button>' +
+          (isTeamAdmin ? '<button type="button" class="btn" id="go-csv-btn">📥 CSV 일괄 등록</button>' : '') +
+          (isTeamAdmin ? '<button type="button" class="btn" id="exp-prog-btn">CSV 내보내기</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="btn-row" style="margin-bottom:10px">' +
+          '<input class="input" id="prog-q" placeholder="프로그램명·대상·사업팀·전화 즉시 검색" style="max-width:260px">' +
+          (isSuper ? '<select class="select" id="prog-team" style="max-width:150px"><option value="">전체 사업팀</option>' + getTeamOptionsHtml('') + '</select>' : '') +
+          '<select class="select" id="prog-rm" style="max-width:140px"><option value="">전체 모집상태</option><option value="UPCOMING">모집예정</option><option value="OPEN">모집중</option><option value="ALWAYS">상시모집</option><option value="CLOSED">모집완료</option></select>' +
+          '<select class="select" id="prog-st" style="max-width:130px"><option value="">게시·작성 전체</option><option value="PUBLISHED">게시</option><option value="DRAFT">작성중</option><option value="ON_HOLD">보류</option><option value="DELETED">휴지통</option></select>' +
+          '<span id="prog-cnt" style="margin-left:auto;font-weight:700;color:var(--blue-700);font-size:13px"></span>' +
+        '</div>' +
+        '<div class="btn-row" id="bulk-bar" style="margin-bottom:10px;padding:8px 12px;background:var(--blue-50);border-radius:10px;display:none">' +
+          '<strong id="bulk-cnt" style="font-size:13px">0개 선택</strong>' +
+          '<select class="select" id="bulk-rm-sel" style="max-width:140px;min-height:32px;padding:4px 8px"><option value="UPCOMING">모집예정</option><option value="OPEN">모집중</option><option value="ALWAYS">상시모집</option><option value="CLOSED">모집완료</option></select>' +
+          '<button type="button" class="btn btn--primary btn--sm" id="bulk-rm-apply">선택 모집상태 일괄 변경</button>' +
+        '</div>' +
+        '<div id="prog-table" class="table-wrap">불러오는 중…</div>' +
+      '</div>';
 
-    function load() {
-      call('listPrograms', {
-        q: document.getElementById('prog-q').value,
-        status: document.getElementById('prog-st').value
-      }).then(function (list) {
-        var el = document.getElementById('prog-table');
-        if (!list.length) { el.innerHTML = '<p>프로그램이 없습니다.</p>'; return; }
-        el.innerHTML = '<table><thead><tr><th>모집상태</th><th>상태</th><th>프로그램명</th><th>카테고리</th><th>사업팀</th><th>작업</th></tr></thead><tbody>' +
-          list.map(function (p) {
-            return '<tr>' +
-              '<td>' + recruitModeSelectHtml(p.id, p.recruitMode) + '</td>' +
-              '<td><span class="badge badge--' + esc(p.status) + '">' + esc(p.status) + '</span></td>' +
-              '<td><strong>' + esc(p.name) + '</strong><br><small>' + esc(p.id) + '</small></td>' +
-              '<td>' + esc(p.lifecycle) + '</td>' +
-              '<td>' + esc(p.team) + '</td>' +
-              '<td class="btn-row">' +
-                '<button class="btn btn--sm" data-edit="' + esc(p.id) + '">수정</button>' +
-                '<button class="btn btn--sm" data-dup="' + esc(p.id) + '">복제</button>' +
-                (p.status !== 'ON_HOLD' && p.status !== 'DELETED' ? '<button class="btn btn--sm" data-hold="' + esc(p.id) + '">보류</button>' : '') +
-                (p.status === 'ON_HOLD' ? '<button class="btn btn--sm" data-pub="' + esc(p.id) + '">보류해제</button>' : '') +
-                (p.status !== 'DELETED' ? '<button class="btn btn--sm btn--danger" data-del="' + esc(p.id) + '">삭제</button>' : '') +
-                (p.status === 'DELETED' ? '<button class="btn btn--sm" data-restore="' + esc(p.id) + '">복원</button>' : '') +
-              '</td></tr>';
-          }).join('') + '</tbody></table>';
-        bindRecruitModeSelects(el);
+    function updateBulkBar() {
+      var checked = view.querySelectorAll('input[data-row-chk]:checked').length;
+      var bar = document.getElementById('bulk-bar');
+      var cnt = document.getElementById('bulk-cnt');
+      if (bar) bar.style.display = checked > 0 ? 'flex' : 'none';
+      if (cnt) cnt.textContent = checked + '개 선택됨';
+    }
 
-        el.querySelectorAll('[data-edit]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            call('getProgram', b.dataset.edit).then(openProgramModal).catch(function (e) { toast(e.message, true); });
-          });
+    function renderFiltered() {
+      var el = document.getElementById('prog-table');
+      var q = String(document.getElementById('prog-q').value || '').trim().toLowerCase();
+      var teamEl = document.getElementById('prog-team');
+      var teamF = teamEl ? teamEl.value : '';
+      var rmF = document.getElementById('prog-rm').value;
+      var stF = document.getElementById('prog-st').value;
+
+      var list = cachedList.filter(function (p) {
+        if (teamF && p.team !== teamF) return false;
+        if (rmF && (p.recruitMode || 'ALWAYS') !== rmF) return false;
+        if (stF && stF !== 'DELETED' && p.status !== stF) return false;
+        if (q) {
+          var hay = (p.id + ' ' + p.name + ' ' + p.target + ' ' + p.team + ' ' + p.contactPhone + ' ' + p.schedule).toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+
+      var cntEl = document.getElementById('prog-cnt');
+      if (cntEl) cntEl.textContent = '총 ' + list.length + '건';
+
+      if (!list.length) {
+        el.innerHTML = '<div style="padding:24px;text-align:center;color:var(--gray-600)">표시할 프로그램이 없습니다.' +
+          (isTeamAdmin && !cachedList.length ? ' <button type="button" class="btn btn--primary btn--sm" id="empty-go-csv" style="margin-left:8px">📥 CSV 일괄 등록하러 가기</button>' : '') +
+          '</div>';
+        var eg = document.getElementById('empty-go-csv');
+        if (eg) eg.addEventListener('click', function () { state.page = 'csv'; renderShell(); });
+        updateBulkBar();
+        return;
+      }
+
+      el.innerHTML =
+        '<table class="detail-table">' +
+        '<colgroup><col style="width:32px"><col style="width:92px"><col style="width:88px"><col style="width:170px"><col style="width:140px"><col style="width:68px"><col style="width:130px"><col style="width:106px"><col style="width:108px"><col style="width:128px"></colgroup>' +
+        '<thead><tr><th><input type="checkbox" id="chk-all" aria-label="전체 선택"></th><th>사업팀</th><th>카테고리</th><th>프로그램명</th><th>대상</th><th>정원</th><th>기간·일정</th><th>문의전화</th><th>모집상태</th><th>관리</th></tr></thead><tbody>' +
+        list.map(function (p) {
+          var capTxt = (p.capacity === 0 || p.capacity === '0' || p.capacity === '' || p.capacity == null) ? '제한없음' : String(p.capacity);
+          var schTxt = p.schedule || (p.periodStart ? p.periodStart + '~' + p.periodEnd : '상시');
+          return '<tr>' +
+            '<td><input type="checkbox" data-row-chk="' + esc(p.id) + '" aria-label="' + esc(p.name) + ' 선택"></td>' +
+            '<td title="' + esc(p.team) + '">' + esc(p.team) + '</td>' +
+            '<td title="' + esc(formatLifeLabel(p.lifecycle)) + '">' + esc(formatLifeLabel(p.lifecycle)) + '</td>' +
+            '<td title="' + esc(p.name) + '"><strong>' + esc(p.name) + '</strong></td>' +
+            '<td title="' + esc(p.target) + '">' + esc(p.target || '-') + '</td>' +
+            '<td title="' + esc(capTxt) + '">' + esc(capTxt) + '</td>' +
+            '<td title="' + esc(schTxt) + '">' + esc(schTxt) + '</td>' +
+            '<td title="' + esc(p.contactPhone) + '">' + esc(p.contactPhone || '-') + '</td>' +
+            '<td>' + recruitModeSelectHtml(p.id, p.recruitMode) + '</td>' +
+            '<td>' +
+              '<button class="btn btn--sm" data-edit="' + esc(p.id) + '" style="min-height:26px;padding:0 7px;font-size:12px">수정</button> ' +
+              (p.status !== 'DELETED'
+                ? '<button class="btn btn--sm btn--danger" data-del="' + esc(p.id) + '" style="min-height:26px;padding:0 7px;font-size:12px">삭제</button>'
+                : '<button class="btn btn--sm" data-restore="' + esc(p.id) + '" style="min-height:26px;padding:0 7px;font-size:12px">복원</button>') +
+            '</td></tr>';
+        }).join('') + '</tbody></table>';
+
+      bindRecruitModeSelects(el, function (pid, mode) {
+        for (var i = 0; i < cachedList.length; i++) {
+          if (cachedList[i].id === pid) { cachedList[i].recruitMode = mode; break; }
+        }
+      });
+
+      var chkAll = document.getElementById('chk-all');
+      if (chkAll) chkAll.addEventListener('change', function () {
+        el.querySelectorAll('input[data-row-chk]').forEach(function (c) { c.checked = chkAll.checked; });
+        updateBulkBar();
+      });
+      el.querySelectorAll('input[data-row-chk]').forEach(function (c) { c.addEventListener('change', updateBulkBar); });
+
+      el.querySelectorAll('[data-edit]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          call('getProgram', b.dataset.edit).then(function (pr) { openProgramModal(pr, loadFromServer); }).catch(function (e) { toast(e.message, true); });
         });
-        el.querySelectorAll('[data-dup]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            call('duplicateProgram', b.dataset.dup).then(function () { toast('복제했어요.'); load(); }).catch(function (e) { toast(e.message, true); });
-          });
+      });
+      el.querySelectorAll('[data-del]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('삭제된 프로그램은 휴지통에서 복원할 수 있습니다. 삭제할까요?')) return;
+          call('setProgramStatus', b.dataset.del, 'DELETED', '').then(function () { toast('삭제했어요.'); loadFromServer(); }).catch(function (e) { toast(e.message, true); });
         });
-        el.querySelectorAll('[data-hold]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            var r = prompt('보류 사유를 입력해 주세요 (필수):');
-            if (!r) return;
-            call('setProgramStatus', b.dataset.hold, 'ON_HOLD', r).then(function () { toast('보류 처리했어요.'); load(); }).catch(function (e) { toast(e.message, true); });
-          });
+      });
+      el.querySelectorAll('[data-restore]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          call('setProgramStatus', b.dataset.restore, 'PUBLISHED', '').then(function () { toast('다시 게시로 복원했어요.'); loadFromServer(); }).catch(function (e) { toast(e.message, true); });
         });
-        el.querySelectorAll('[data-pub]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            call('setProgramStatus', b.dataset.pub, 'PUBLISHED', '').then(function () { toast('다시 게시했어요.'); load(); }).catch(function (e) { toast(e.message, true); });
-          });
-        });
-        el.querySelectorAll('[data-del]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            if (!confirm('삭제된 프로그램은 휴지통에서 복원할 수 있습니다. 삭제할까요?')) return;
-            call('setProgramStatus', b.dataset.del, 'DELETED', '').then(function () { toast('삭제했어요.'); load(); }).catch(function (e) { toast(e.message, true); });
-          });
-        });
-        el.querySelectorAll('[data-restore]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            call('setProgramStatus', b.dataset.restore, 'DRAFT', '').then(function () { toast('작성중으로 복원했어요.'); load(); }).catch(function (e) { toast(e.message, true); });
-          });
-        });
+      });
+      updateBulkBar();
+    }
+
+    function loadFromServer() {
+      var stVal = document.getElementById('prog-st').value;
+      currentStatusParam = stVal === 'DELETED' ? 'DELETED' : '';
+      call('listPrograms', { status: currentStatusParam }).then(function (list) {
+        cachedList = list || [];
+        renderFiltered();
       }).catch(function (e) { toast(e.message, true); });
     }
 
-    document.getElementById('prog-q').addEventListener('input', load);
-    document.getElementById('prog-st').addEventListener('change', load);
-    document.getElementById('new-prog-btn').addEventListener('click', function () { openProgramModal({}); });
+    document.getElementById('prog-q').addEventListener('input', renderFiltered);
+    var teamSel = document.getElementById('prog-team');
+    if (teamSel) teamSel.addEventListener('change', renderFiltered);
+    document.getElementById('prog-rm').addEventListener('change', renderFiltered);
+    document.getElementById('prog-st').addEventListener('change', function () {
+      var wantDel = document.getElementById('prog-st').value === 'DELETED' ? 'DELETED' : '';
+      if (wantDel !== currentStatusParam) loadFromServer();
+      else renderFiltered();
+    });
+
+    document.getElementById('bulk-rm-apply').addEventListener('click', function () {
+      var ids = [];
+      view.querySelectorAll('input[data-row-chk]:checked').forEach(function (c) { ids.push(c.dataset.rowChk); });
+      if (!ids.length) return;
+      var mode = document.getElementById('bulk-rm-sel').value;
+      call('bulkSetRecruitMode', ids, mode).then(function (r) {
+        toast(r.updated + '개 프로그램 모집 상태를 일괄 변경했어요.');
+        loadFromServer();
+      }).catch(function (e) { toast(e.message, true); });
+    });
+
+    document.getElementById('new-prog-btn').addEventListener('click', function () { openProgramModal({}, loadFromServer); });
+    var goCsv = document.getElementById('go-csv-btn');
+    if (goCsv) goCsv.addEventListener('click', function () { state.page = 'csv'; renderShell(); });
     var exp = document.getElementById('exp-prog-btn');
     if (exp) exp.addEventListener('click', function () {
       call('exportPrograms', {}).then(function (csv) { downloadCsv('programs_2027.csv', csv); }).catch(function (e) { toast(e.message, true); });
     });
-    load();
+    loadFromServer();
   }
 
   function openProgramModal(p, onDone) {
@@ -662,7 +770,7 @@
       '<form id="prog-form">' +
       '<div class="grid-2">' +
         '<div class="field"><label>프로그램명 *</label><input class="input" name="name" maxlength="40" required value="' + esc(p.name) + '"></div>' +
-        '<div class="field"><label>모집 상태 *</label><select class="select" name="recruitMode"><option value="ALWAYS"' + (rm === 'ALWAYS' ? ' selected' : '') + '>상시모집</option><option value="UPCOMING"' + (rm === 'UPCOMING' ? ' selected' : '') + '>모집예정</option><option value="CLOSED"' + (rm === 'CLOSED' ? ' selected' : '') + '>모집완료</option></select></div>' +
+        '<div class="field"><label>모집 상태 *</label><select class="select" name="recruitMode"><option value="UPCOMING"' + (rm === 'UPCOMING' ? ' selected' : '') + '>모집예정</option><option value="OPEN"' + (rm === 'OPEN' ? ' selected' : '') + '>모집중</option><option value="ALWAYS"' + (rm === 'ALWAYS' ? ' selected' : '') + '>상시모집</option><option value="CLOSED"' + (rm === 'CLOSED' ? ' selected' : '') + '>모집완료</option></select></div>' +
         '<div class="field"><label>카테고리 *</label><input class="input" name="lifecycle" required placeholder="예: 영유아·아동, 청·장년, 중·고령, 전연령, 지역사회" value="' + esc(p.lifecycle) + '"></div>' +
         '<div class="field"><label>사업팀 *</label><select class="select" name="team">' + teamOpts + '</select></div>' +
         '<div class="field"><label>대상 *</label><input class="input" name="target" required placeholder="예: 만 7~12세 발달장애 아동" value="' + esc(p.target) + '"></div>' +

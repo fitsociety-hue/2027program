@@ -57,6 +57,17 @@
   th, td { padding: 10px 8px; border-bottom: 1px solid var(--gray-100); text-align: left; vertical-align: middle; }
   th { background: var(--gray-50); color: var(--gray-600); font-weight: 700; font-size: 13px; }
   .table-wrap { overflow-x: auto; }
+  /* 윈도우 탐색기 '자세히' 보기 스타일 1줄 목록 표 */
+  .detail-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; min-width: 980px; }
+  .detail-table th, .detail-table td { padding: 7px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--gray-100); }
+  .detail-table thead th { position: sticky; top: 0; background: var(--blue-50); color: var(--blue-900); border-bottom: 1px solid var(--blue-200); }
+  .detail-table tbody tr:nth-child(even) { background: #FAFBFD; }
+  .detail-table tbody tr:hover { background: #EEF4FC; }
+  .rm-select { min-height: 28px; padding: 2px 6px; font-size: 12px; font-weight: 700; border-radius: 6px; width: 100%; }
+  .rm-select--UPCOMING { background: #EEF4FC; color: #2F62B8; border-color: #BCD2F1; }
+  .rm-select--OPEN     { background: #E9F6EF; color: #1F7A4D; border-color: #BFE3CF; }
+  .rm-select--ALWAYS   { background: #E9F6EF; color: #1F7A4D; border-color: #BFE3CF; }
+  .rm-select--CLOSED   { background: #F1F3F6; color: #556070; border-color: #DCE1EA; }
 
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
   .badge--PUBLISHED, .badge--CONFIRMED { background: var(--success-50); color: var(--success-600); }
