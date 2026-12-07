@@ -147,8 +147,8 @@ function setupSheets() {
   var teamSh = ss.getSheetByName('Teams');
   if (teamSh.getLastRow() < 2) {
     teamSh.getRange(2, 1, 5, 11).setValues([
-      ['T01','기획운영팀','기획운영','#2F62B8','planning','02-478-0741','','Y','Y','Y',1],
-      ['T02','아동지원팀','아동지원','#3C76C8','child','02-478-0741','','Y','Y','Y',2],
+      ['T01','전략기획팀','전략기획','#2F62B8','planning','070-4215-1664','','Y','Y','Y',1],
+      ['T02','성장지원팀','성장지원','#3C76C8','child','070-4215-2200','','Y','Y','Y',2],
       ['T03','성인지원팀','성인지원','#2869A8','adult','02-478-0741','','Y','Y','Y',3],
       ['T04','직업재활팀','직업재활','#38689E','work','02-478-0741','','Y','Y','Y',4],
       ['T05','지역연계팀','지역연계','#4574B5','community','02-478-0741','','Y','Y','Y',5],
@@ -708,7 +708,7 @@ function saveProgram(p, expectedUpdatedAt) {
       safeCell_(p.target || ''), safeCell_(p.targetTags || ''),
       p.ageMin === '' || p.ageMin == null ? '' : Number(p.ageMin),
       p.ageMax === '' || p.ageMax == null ? '' : Number(p.ageMax),
-      p.capacity === '' || p.capacity == null ? 0 : Number(p.capacity),
+      p.capacity === '' || p.capacity == null ? 0 : (/^\d+$/.test(String(p.capacity).trim()) ? Number(p.capacity) : safeCell_(String(p.capacity).trim())),
       fmtDateVal_(p.periodStart), fmtDateVal_(p.periodEnd), safeCell_(p.schedule || ''),
       fmtDateVal_(p.recruitStart), fmtDateVal_(p.recruitEnd),
       safeCell_(team), safeCell_(p.managerName || u.name), safeCell_(p.contactPhone || ''),
@@ -847,12 +847,12 @@ function importPrograms(rows, mode, dryRun, fileName) {
     if (!name) errs.push('프로그램명 누락');
 
     var rawLife = String(r.lifecycle || r['생애주기'] || '').trim();
-    var mappedLife = rawLife.split('|').map(function (s) { return lifeMap[s.trim()] || ''; }).filter(Boolean);
+    var mappedLife = rawLife.split(/[|·,\/]/).map(function (s) { return lifeMap[s.trim()] || ''; }).filter(Boolean);
     if (!mappedLife.length) errs.push('생애주기 값 오류: ' + rawLife);
 
     var rawTargetTags = String(r.targetTags || r['대상유형'] || '').trim();
     var mappedTags = rawTargetTags
-      ? rawTargetTags.split('|').map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean)
+      ? rawTargetTags.split(/[|·,\/]/).map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean)
       : [];
 
     var rawTeam = String(r.team || r['사업팀명'] || u.team || '').trim();
@@ -911,11 +911,13 @@ function importPrograms(rows, mode, dryRun, fileName) {
     for (var j = 0; j < validItems.length; j++) {
       var it = validItems[j];
       var ex = it.id ? existingById[it.id] : null;
+      var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
+      var capCell = rawCap === '' ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
       if (ex && mode === 'upsert') {
         var upd = [
           ex.id, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
-          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), Number(it.capacity || 0),
+          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), capCell,
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
@@ -928,7 +930,7 @@ function importPrograms(rows, mode, dryRun, fileName) {
         toAppend.push([
           newId, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
-          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), Number(it.capacity || 0),
+          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), capCell,
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,

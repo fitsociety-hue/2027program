@@ -39,7 +39,7 @@ function renderDetail(p) {
   const phone = p.contactPhone || (meta && meta.org && meta.org.phone) || CONFIG.ORG_PHONE;
   const extText = p.contactExt ? ` (내선 ${p.contactExt})` : '';
   const ageStr = ageRangeText(p.ageMin, p.ageMax);
-  const periodStr = fmtPeriodLong(p.periodStart, p.periodEnd);
+  const periodStr = fmtPeriodLong(p.periodStart, p.periodEnd, p.periodText);
   const recruitStr = p.recruitStart || p.recruitEnd
     ? fmtPeriodLong(p.recruitStart, p.recruitEnd)
     : '상시 모집';

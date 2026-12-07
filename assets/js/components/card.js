@@ -68,7 +68,7 @@ export function renderProgramCard(p) {
     .join('·');
 
   const hasShort = !!(p.nameShort && p.nameShort.trim() && p.nameShort.trim() !== p.name.trim());
-  const period = fmtPeriodShort(p.periodStart, p.periodEnd);
+  const period = fmtPeriodShort(p.periodStart, p.periodEnd, p.periodText);
   const scheduleShort = p.schedule ? p.schedule.split('(')[0].trim() : '';
   const dateLine = [period, scheduleShort].filter(Boolean).join(' · ');
   const cap = capacityText(p.capacity);

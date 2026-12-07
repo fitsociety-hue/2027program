@@ -353,8 +353,23 @@ function buildPublicPrograms_(ss, settings) {
     var teamId = teamById[rawTeam] ? rawTeam : (teamByName[rawTeam] || rawTeam);
     var teamName = teamById[rawTeam] || rawTeam;
 
-    var lifeArr = String(p.lifecycle || '').split('|').map(function (s) { return s.trim(); }).filter(Boolean);
-    var tagArr = String(p.targetTags || '').split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+    var lifeNameToCode = {
+      '영유아': 'INFANT', '아동': 'CHILD', '청소년': 'YOUTH', '청년': 'YOUNG_ADULT',
+      '중장년': 'MIDDLE', '어르신': 'SENIOR', '가족': 'FAMILY', '가족·전생애': 'FAMILY', '전생애': 'FAMILY'
+    };
+    var lifeArr = String(p.lifecycle || '')
+      .split(/[|·,\/]/)
+      .map(function (s) {
+        var t = s.trim();
+        return lifeNameToCode[t] || t;
+      })
+      .filter(Boolean);
+    var tagArr = String(p.targetTags || '').split(/[|·,\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
+
+    var pStart = fmtDateVal_(p.periodStart);
+    var pEnd = fmtDateVal_(p.periodEnd);
+    var pText = (!pStart && p.periodStart) ? String(p.periodStart).trim() : '';
+    var capVal = (p.capacity === '' || p.capacity == null) ? 0 : (/^\d+$/.test(String(p.capacity).trim()) ? Number(p.capacity) : String(p.capacity).trim());
 
     list.push({
       id: id,
@@ -368,9 +383,10 @@ function buildPublicPrograms_(ss, settings) {
       targetTags: tagArr,
       ageMin: p.ageMin === '' || p.ageMin == null ? null : Number(p.ageMin),
       ageMax: p.ageMax === '' || p.ageMax == null ? null : Number(p.ageMax),
-      capacity: p.capacity === '' || p.capacity == null ? 0 : Number(p.capacity),
-      periodStart: fmtDateVal_(p.periodStart),
-      periodEnd: fmtDateVal_(p.periodEnd),
+      capacity: capVal,
+      periodStart: pStart,
+      periodEnd: pEnd,
+      periodText: pText,
       schedule: String(p.schedule || '').trim(),
       recruitStart: recruitStart,
       recruitEnd: recruitEnd,

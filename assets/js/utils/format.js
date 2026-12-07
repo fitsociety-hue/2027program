@@ -48,8 +48,8 @@ export function fmtDot(s) {
   return p ? `${p.m}.${p.d}` : '';
 }
 
-/** 기간 짧게: '3.2~6.29' (연도가 다르면 '2027.11.1~2028.2.28') */
-export function fmtPeriodShort(start, end) {
+/** 기간 짧게: '3.2~6.29' (텍스트 기간 '1월 ~ 12월' 폴백 지원) */
+export function fmtPeriodShort(start, end, fallbackText = '') {
   const a = parseYMD(start), b = parseYMD(end);
   if (a && b) {
     if (a.y === b.y) return `${a.m}.${a.d}~${b.m}.${b.d}`;
@@ -57,11 +57,11 @@ export function fmtPeriodShort(start, end) {
   }
   if (a) return `${a.m}.${a.d}부터`;
   if (b) return `${b.m}.${b.d}까지`;
-  return '';
+  return String(fallbackText || '').trim();
 }
 
-/** 기간 길게: '2027년 3월 2일 ~ 6월 29일' */
-export function fmtPeriodLong(start, end) {
+/** 기간 길게: '2027년 3월 2일 ~ 6월 29일' (텍스트 기간 폴백 지원) */
+export function fmtPeriodLong(start, end, fallbackText = '') {
   const a = parseYMD(start), b = parseYMD(end);
   if (a && b) {
     const tail = a.y === b.y ? `${b.m}월 ${b.d}일` : `${b.y}년 ${b.m}월 ${b.d}일`;
@@ -69,7 +69,7 @@ export function fmtPeriodLong(start, end) {
   }
   if (a) return `${fmtFull(start)}부터`;
   if (b) return `${fmtFull(end)}까지`;
-  return '';
+  return String(fallbackText || '').trim();
 }
 
 /** 숫자만 남기기 */
@@ -121,11 +121,16 @@ export function ageRangeText(min, max) {
   return '';
 }
 
-/** 정원 문구 */
+/** 정원 문구 (숫자 또는 '그룹당 3명' 같은 텍스트 지원) */
 export function capacityText(n) {
-  const v = Number(n);
-  if (!Number.isFinite(v) || v <= 0) return '제한 없음';
-  return `${v}명`;
+  if (n === null || n === undefined) return '제한 없음';
+  const s = String(n).trim();
+  if (!s) return '제한 없음';
+  if (/^\d+$/.test(s)) {
+    const v = Number(s);
+    return v <= 0 ? '제한 없음' : `${v}명`;
+  }
+  return s;
 }
 
 /** D-day 문구 */

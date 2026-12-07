@@ -34,8 +34,8 @@
     "신장", "심장", "호흡기", "간", "안면", "장루·요루", "뇌전증", "잘 모름/기타"
   ],
   "teams": [
-    { "id": "T01", "name": "기획운영팀", "shortName": "기획운영", "color": "#2F62B8", "icon": "planning", "phone": "02-478-0741" },
-    { "id": "T02", "name": "아동지원팀", "shortName": "아동지원", "color": "#3C76C8", "icon": "child",    "phone": "02-478-0741" },
+    { "id": "T01", "name": "전략기획팀", "shortName": "전략기획", "color": "#2F62B8", "icon": "planning", "phone": "070-4215-1664" },
+    { "id": "T02", "name": "성장지원팀", "shortName": "성장지원", "color": "#3C76C8", "icon": "child",    "phone": "070-4215-2200" },
     { "id": "T03", "name": "성인지원팀", "shortName": "성인지원", "color": "#2869A8", "icon": "adult",    "phone": "02-478-0741" },
     { "id": "T04", "name": "직업재활팀", "shortName": "직업재활", "color": "#38689E", "icon": "work",     "phone": "02-478-0741" },
     { "id": "T05", "name": "지역연계팀", "shortName": "지역연계", "color": "#4574B5", "icon": "community","phone": "02-478-0741" }

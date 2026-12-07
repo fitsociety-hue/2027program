@@ -109,7 +109,7 @@ function saveProgram(p, expectedUpdatedAt) {
       safeCell_(p.target || ''), safeCell_(p.targetTags || ''),
       p.ageMin === '' || p.ageMin == null ? '' : Number(p.ageMin),
       p.ageMax === '' || p.ageMax == null ? '' : Number(p.ageMax),
-      p.capacity === '' || p.capacity == null ? 0 : Number(p.capacity),
+      p.capacity === '' || p.capacity == null ? 0 : (/^\d+$/.test(String(p.capacity).trim()) ? Number(p.capacity) : safeCell_(String(p.capacity).trim())),
       fmtDateVal_(p.periodStart), fmtDateVal_(p.periodEnd), safeCell_(p.schedule || ''),
       fmtDateVal_(p.recruitStart), fmtDateVal_(p.recruitEnd),
       safeCell_(team), safeCell_(p.managerName || u.name), safeCell_(p.contactPhone || ''),

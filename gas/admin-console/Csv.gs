@@ -44,12 +44,12 @@ function importPrograms(rows, mode, dryRun, fileName) {
     if (!name) errs.push('프로그램명 누락');
 
     var rawLife = String(r.lifecycle || r['생애주기'] || '').trim();
-    var mappedLife = rawLife.split('|').map(function (s) { return lifeMap[s.trim()] || ''; }).filter(Boolean);
+    var mappedLife = rawLife.split(/[|·,\/]/).map(function (s) { return lifeMap[s.trim()] || ''; }).filter(Boolean);
     if (!mappedLife.length) errs.push('생애주기 값 오류: ' + rawLife);
 
     var rawTargetTags = String(r.targetTags || r['대상유형'] || '').trim();
     var mappedTags = rawTargetTags
-      ? rawTargetTags.split('|').map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean)
+      ? rawTargetTags.split(/[|·,\/]/).map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean)
       : [];
 
     var rawTeam = String(r.team || r['사업팀명'] || u.team || '').trim();
@@ -108,11 +108,13 @@ function importPrograms(rows, mode, dryRun, fileName) {
     for (var j = 0; j < validItems.length; j++) {
       var it = validItems[j];
       var ex = it.id ? existingById[it.id] : null;
+      var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
+      var capCell = rawCap === '' ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
       if (ex && mode === 'upsert') {
         var upd = [
           ex.id, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
-          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), Number(it.capacity || 0),
+          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), capCell,
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
@@ -125,7 +127,7 @@ function importPrograms(rows, mode, dryRun, fileName) {
         toAppend.push([
           newId, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
-          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), Number(it.capacity || 0),
+          it.ageMin === '' ? '' : Number(it.ageMin), it.ageMax === '' ? '' : Number(it.ageMax), capCell,
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,

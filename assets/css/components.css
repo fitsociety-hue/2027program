@@ -74,10 +74,31 @@
   min-width: 0;
 }
 .brand:hover { color: var(--text-strong); }
-.brand__mark { width: 2.25rem; height: 2.25rem; }
-.brand__text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand__org { font-size: var(--fs-caption); font-weight: 600; color: var(--text-muted); white-space: nowrap; }
-.brand__name { font-size: 1.0625rem; font-weight: 700; white-space: nowrap; letter-spacing: -0.02em; }
+.brand__ci {
+  height: 2rem;
+  width: auto;
+  max-width: 10.5rem;
+  object-fit: contain;
+  object-position: left center;
+}
+.brand__badge {
+  display: none;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--blue-50);
+  border: 1px solid var(--blue-200);
+  color: var(--blue-700);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  white-space: nowrap;
+}
+@media (min-width: 30rem) {
+  .brand__ci { height: 2.35rem; max-width: 13rem; }
+  .brand__badge { display: inline-flex; align-items: center; }
+}
+@media (min-width: 64rem) {
+  .brand__ci { height: 2.6rem; max-width: 15rem; }
+}
 
 .gnb { display: none; }
 .gnb__list { display: flex; gap: var(--space-1); list-style: none; }
@@ -802,8 +823,15 @@ body.has-cta .toast-region { bottom: calc(var(--cta-h) + var(--space-4) + env(sa
   padding-block: var(--space-10) calc(var(--space-10) + env(safe-area-inset-bottom));
 }
 body.has-cta .site-footer__inner { padding-bottom: calc(var(--cta-h) + var(--space-8) + env(safe-area-inset-bottom)); }
-.site-footer__brand { display: flex; align-items: center; gap: var(--space-3); color: #fff; font-weight: 700; font-size: 1.125rem; }
-.site-footer__brand svg { width: 2.25rem; height: 2.25rem; }
+.site-footer__brand {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: #FFFFFF;
+}
+.site-footer__brand img { height: 2.35rem; width: auto; }
 .site-footer__desc { max-width: 40rem; }
 .site-footer__info { display: grid; gap: 4px; font-style: normal; }
 .site-footer__info dt { display: inline; font-weight: 700; color: #fff; margin-right: 6px; }
