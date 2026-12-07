@@ -54,6 +54,7 @@ function currentUser_() {
     position: String(found.position || '').trim(),
     ext: String(found.ext || '').trim(),
     role: String(found.role || 'PENDING').trim().toUpperCase(),
+    hasPin: !!String(found.pinHash || '').trim(),
   };
   cache.put(cacheKey, JSON.stringify(user), 300);
   return user;
@@ -76,6 +77,41 @@ function assertTeamScope_(u, team) {
   if (!team || u.team !== team) throw new Error('FORBIDDEN');
 }
 
+function ensurePinCol_(sh) {
+  if (String(sh.getRange(1, 11).getValue() || '').trim() !== 'pinHash') {
+    sh.getRange(1, 11).setValue('pinHash');
+  }
+}
+
+/** 4자리 숫자 비밀번호 검증 (문자열 기준: '0000'~'9999', 앞자리 0 완벽 허용) */
+function validatePin4_(rawPin) {
+  var s = String(rawPin == null ? '' : rawPin).trim();
+  if (!/^\d{4}$/.test(s)) {
+    throw new Error('비밀번호는 숫자 4자리로 입력해 주세요. (예: 0123)');
+  }
+  return s;
+}
+
+/** SHA-256 해시 저장 — 시트 자동 숫자변환으로 앞자리 0이 사라지는 문제 원천 차단 */
+function hashPin_(email, pinStr) {
+  var input = String(email || '').toLowerCase().trim() + ':AWL2027:' + String(pinStr);
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input, Utilities.Charset.UTF_8);
+  var hex = bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
+  return 'sha256:' + hex;
+}
+
+function isPinVerified_(email) {
+  return CacheService.getScriptCache().get('pinok:' + String(email || '').toLowerCase().trim()) === '1';
+}
+
+function markPinVerified_(email) {
+  CacheService.getScriptCache().put('pinok:' + String(email || '').toLowerCase().trim(), '1', 21600); // 6시간
+}
+
+function clearPinVerified_(email) {
+  CacheService.getScriptCache().remove('pinok:' + String(email || '').toLowerCase().trim());
+}
+
 /** 직위(관장/사무국장/팀장/팀원) → 시스템 권한(role) 자동 매핑 */
 function roleForPosition_(position) {
   var p = String(position || '').trim();
@@ -84,7 +120,7 @@ function roleForPosition_(position) {
   return 'STAFF';
 }
 
-/** 미등록 직원 간편 회원가입 (관장/사무국장/팀장/팀원 선택 연동) */
+/** 미등록 직원 간편 회원가입 (관장/사무국장/팀장/팀원 + 4자리 비밀번호 앞자리 0 지원) */
 function registerStaff(form) {
   var u = currentUser_();
   if (u.role !== 'UNREGISTERED') {
@@ -94,6 +130,7 @@ function registerStaff(form) {
   var team = String((form && form.team) || '').trim();
   var position = String((form && form.position) || '팀원').trim();
   var ext = String((form && form.ext) || '').replace(/-{2,}/g, '-').trim();
+  var pin = validatePin4_(form && form.pin);
   if (['관장', '사무국장', '팀장', '팀원'].indexOf(position) < 0) position = '팀원';
   if (name.length < 2) throw new Error('이름을 2자 이상 입력해 주세요.');
   if ((position === '팀장' || position === '팀원') && !team) {
@@ -102,12 +139,15 @@ function registerStaff(form) {
 
   var ss = getSS_();
   var sh = ss.getSheetByName('Staff');
+  ensurePinCol_(sh);
   var now = nowISO_();
   var autoApprove = String(PropertiesService.getScriptProperties().getProperty('AUTO_APPROVE_STAFF') || 'Y').toUpperCase() !== 'N';
   var initRole = autoApprove ? roleForPosition_(position) : 'PENDING';
+  var pinHash = hashPin_(u.email, pin);
 
-  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), initRole, now, autoApprove ? now : '', autoApprove ? 'auto-workspace' : '', now]);
+  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), initRole, now, autoApprove ? now : '', autoApprove ? 'auto-workspace' : '', now, pinHash]);
   invalidateStaffCache_(u.email);
+  markPinVerified_(u.email);
   logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + position + ' / ' + team + ' / ' + ext + ' (' + initRole + ')');
 
   try {
@@ -115,6 +155,85 @@ function registerStaff(form) {
   } catch (e) { /* ignore */ }
 
   return { ok: true, role: initRole, position: position };
+}
+
+/** 4자리 비밀번호 로그인 확인 (앞자리 0 완벽 지원, 5회 실패 시 5분 제한) */
+function verifyPin(rawPin) {
+  var u = currentUser_();
+  if (u.role === 'UNREGISTERED' || u.role === 'DISABLED') throw new Error('FORBIDDEN');
+  var pin = validatePin4_(rawPin);
+
+  var cache = CacheService.getScriptCache();
+  var failKey = 'pinfail:' + u.email;
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) {
+    throw new Error('비밀번호를 5회 잘못 입력하여 5분간 잠겼습니다. 잠시 후 다시 시도해 주세요.');
+  }
+
+  var ss = getSS_();
+  var rows = readSheetObjects_(ss, 'Staff');
+  var row = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].email || '').toLowerCase().trim() === u.email) {
+      row = rows[i];
+      break;
+    }
+  }
+  if (!row) throw new Error('직원 정보를 찾을 수 없습니다.');
+
+  var stored = String(row.pinHash || '').trim();
+  if (!stored) throw new Error('먼저 비밀번호 4자리를 설정해 주세요.');
+
+  var expected = hashPin_(u.email, pin);
+  if (stored !== expected) {
+    cache.put(failKey, String(fails + 1), 300);
+    throw new Error('비밀번호 4자리가 일치하지 않습니다. (' + (fails + 1) + '/5)');
+  }
+
+  cache.remove(failKey);
+  markPinVerified_(u.email);
+  return { ok: true };
+}
+
+/** 기존 가입자(비밀번호 미설정) 최초 4자리 설정 또는 비밀번호 변경 */
+function setMyPin(currentPin, newPin) {
+  var u = currentUser_();
+  if (u.role === 'UNREGISTERED' || u.role === 'DISABLED') throw new Error('FORBIDDEN');
+  var cleanNew = validatePin4_(newPin);
+
+  var ss = getSS_();
+  var sh = ss.getSheetByName('Staff');
+  ensurePinCol_(sh);
+  var rows = readSheetObjects_(ss, 'Staff');
+  var row = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].email || '').toLowerCase().trim() === u.email) {
+      row = rows[i];
+      break;
+    }
+  }
+  if (!row) throw new Error('직원 정보를 찾을 수 없습니다.');
+
+  var stored = String(row.pinHash || '').trim();
+  if (stored) {
+    var cleanCur = validatePin4_(currentPin);
+    if (stored !== hashPin_(u.email, cleanCur)) {
+      throw new Error('현재 비밀번호 4자리가 일치하지 않습니다.');
+    }
+  }
+
+  sh.getRange(row._row, 11).setValue(hashPin_(u.email, cleanNew));
+  invalidateStaffCache_(u.email);
+  markPinVerified_(u.email);
+  logAudit_(u.email, 'PIN_UPDATE', u.email, stored ? '비밀번호 변경' : '비밀번호 최초 설정');
+  return { ok: true };
+}
+
+/** 잠금(로그아웃) */
+function lockSession() {
+  var u = currentUser_();
+  clearPinVerified_(u.email);
+  return { ok: true };
 }
 
 /** 로그인한 직원 본인의 개인 정보(이름 · 사업팀명 · 직통전화번호 · 직위) 추가 · 수정 · 삭제 */

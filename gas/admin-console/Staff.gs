@@ -48,6 +48,26 @@ function updateStaff(email, patch) {
   throw new Error('직원을 찾을 수 없습니다.');
 }
 
+/** 관리자용 직원 비밀번호 초기화 (다음 로그인 시 새 4자리 재설정) */
+function resetStaffPin(email) {
+  var u = requireRole_('SUPER_ADMIN');
+  var targetEmail = String(email || '').toLowerCase().trim();
+  var ss = getSS_();
+  var sh = ss.getSheetByName('Staff');
+  ensurePinCol_(sh);
+  var rows = readSheetObjects_(ss, 'Staff');
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].email || '').toLowerCase().trim() === targetEmail) {
+      sh.getRange(rows[i]._row, 11).setValue('');
+      invalidateStaffCache_(targetEmail);
+      clearPinVerified_(targetEmail);
+      logAudit_(u.email, 'PIN_RESET', targetEmail, '비밀번호 초기화');
+      return { ok: true };
+    }
+  }
+  throw new Error('직원을 찾을 수 없습니다.');
+}
+
 function getAuditLog(limit) {
   requireRole_('SUPER_ADMIN');
   var ss = getSS_();

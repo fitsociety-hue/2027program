@@ -159,17 +159,74 @@
       '<div class="field"><label>직위 *</label><select class="select" name="position" id="sg-pos" required>' + posOpts + '</select></div>' +
       '<div class="field"><label>소속 사업팀명 (팀장·팀원 필수)</label><select class="select" name="team" id="sg-team"><option value="">전체/선택 안 함</option>' + teamOpts + '</select></div>' +
       '<div class="field"><label>직통전화번호</label><input class="input" name="ext" placeholder="예: 070-4215-2200 (CSV 문의번호와 자동 매칭)"></div>' +
+      '<div class="grid-2">' +
+        '<div class="field"><label>비밀번호 4자리 * (0으로 시작 가능)</label><input class="input" type="password" name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="숫자 4자리 (예: 0123)"></div>' +
+        '<div class="field"><label>비밀번호 4자리 확인 *</label><input class="input" type="password" name="pin2" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="한 번 더 입력"></div>' +
+      '</div>' +
       '<button type="submit" class="btn btn--primary" style="width:100%">간편 가입하고 내 대시보드 시작하기</button>' +
       '</form></div>';
     document.getElementById('signup-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var fd = new FormData(e.target);
+      var pin = String(fd.get('pin') || '').trim();
+      var pin2 = String(fd.get('pin2') || '').trim();
+      if (!/^\d{4}$/.test(pin)) { toast('비밀번호는 숫자 4자리로 입력해 주세요. (0으로 시작 가능)', true); return; }
+      if (pin !== pin2) { toast('비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
       call('registerStaff', {
-        name: fd.get('name'), team: fd.get('team'), position: fd.get('position'), ext: fd.get('ext')
+        name: fd.get('name'), team: fd.get('team'), position: fd.get('position'), ext: fd.get('ext'), pin: pin
       }).then(function () {
-        toast('가입 요청을 보냈어요.');
+        toast('가입이 완료되었어요!');
         init();
       }).catch(function (err) { toast(err.message, true); });
+    });
+  }
+
+  function renderPinGate() {
+    var u = boot.user;
+    var isSetup = !u.hasPin;
+    appEl.innerHTML =
+      '<div class="card gate">' +
+      '<h1>' + (isSetup ? '비밀번호 4자리 설정' : '직원 비밀번호 확인') + '</h1>' +
+      '<p><strong>' + esc(u.name || u.email) + '</strong> (' + esc(u.email) + ')님, ' +
+        (isSetup
+          ? '안전한 이용을 위해 앞으로 사용할 <strong>숫자 4자리 비밀번호</strong>를 설정해 주세요. (첫 번째 숫자가 <code>0</code>이어도 정상 저장됩니다.)'
+          : '가입 시 설정한 <strong>숫자 4자리 비밀번호</strong>를 입력해 주세요.') +
+      '</p>' +
+      '<form id="pin-gate-form">' +
+        '<div class="field"><label>' + (isSetup ? '새 비밀번호 4자리' : '비밀번호 4자리') + '</label>' +
+          '<input class="input" id="pg-pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required placeholder="숫자 4자리 (예: 0123)" autofocus>' +
+        '</div>' +
+        (isSetup
+          ? '<div class="field"><label>비밀번호 4자리 확인</label><input class="input" id="pg-pin2" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="한 번 더 입력"></div>'
+          : '') +
+        '<button type="submit" class="btn btn--primary" style="width:100%">' + (isSetup ? '비밀번호 설정하고 시작하기' : '로그인') + '</button>' +
+      '</form>' +
+      '<p style="margin-top:12px;font-size:13px;color:var(--gray-600)">비밀번호를 잊으셨다면 관장·사무국장(총괄관리자)에게 초기화를 요청해 주세요.</p>' +
+      '</div>';
+
+    document.getElementById('pin-gate-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var p1 = String(document.getElementById('pg-pin').value || '').trim();
+      if (!/^\d{4}$/.test(p1)) { toast('숫자 4자리를 정확히 입력해 주세요.', true); return; }
+      if (isSetup) {
+        var p2 = String(document.getElementById('pg-pin2').value || '').trim();
+        if (p1 !== p2) { toast('비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
+        call('setMyPin', '', p1).then(function () {
+          toast('비밀번호 4자리를 설정했어요.');
+          boot.user.hasPin = true;
+          boot.pinRequired = false;
+          renderShell();
+        }).catch(function (err) { toast(err.message, true); });
+      } else {
+        call('verifyPin', p1).then(function () {
+          boot.pinRequired = false;
+          renderShell();
+        }).catch(function (err) {
+          toast(err.message, true);
+          var el = document.getElementById('pg-pin');
+          if (el) { el.value = ''; el.focus(); }
+        });
+      }
     });
   }
 
@@ -199,12 +256,21 @@
           }).join('') +
         '</nav>' +
         '<div style="margin-top:auto;display:grid;gap:6px">' +
+          '<button type="button" class="btn btn--sm" id="lock-session-btn">🔒 잠금 (로그아웃)</button>' +
           (boot.sheetUrl ? '<a class="btn btn--sm" href="' + esc(boot.sheetUrl) + '" target="_blank">스프레드시트 열기</a>' : '') +
           (boot.publicSiteUrl ? '<a class="btn btn--sm" href="' + esc(boot.publicSiteUrl) + '" target="_blank">공개 사이트 보기</a>' : '') +
         '</div>' +
       '</aside>' +
       '<main id="view" class="main"><div class="loading-screen">불러오는 중…</div></main>' +
       '</div><div id="modal-root"></div>';
+
+    var lockBtn = document.getElementById('lock-session-btn');
+    if (lockBtn) lockBtn.addEventListener('click', function () {
+      call('lockSession').then(function () {
+        boot.pinRequired = true;
+        renderPinGate();
+      });
+    });
 
     appEl.querySelectorAll('[data-nav]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -267,6 +333,18 @@
             '<button type="submit" class="btn btn--primary" id="pf-save">저장하기</button>' +
           '</div>' +
         '</form>' +
+      '</div>' +
+      '<div class="card" style="max-width:640px">' +
+        '<h2 style="margin:0 0 10px;font-size:18px">🔐 비밀번호 4자리 변경</h2>' +
+        '<p style="margin-top:0;color:var(--gray-600);font-size:14px">첫 번째 숫자가 <code>0</code>인 비밀번호(예: 0123, 0000)도 오류 없이 안전하게 저장됩니다.</p>' +
+        '<form id="pin-change-form">' +
+          '<div class="field"><label for="pc-cur">현재 비밀번호 4자리</label><input id="pc-cur" class="input" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required placeholder="현재 비밀번호"></div>' +
+          '<div class="grid-2">' +
+            '<div class="field"><label for="pc-new">새 비밀번호 4자리</label><input id="pc-new" class="input" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required placeholder="새 비밀번호 4자리"></div>' +
+            '<div class="field"><label for="pc-new2">새 비밀번호 확인</label><input id="pc-new2" class="input" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required placeholder="한 번 더 입력"></div>' +
+          '</div>' +
+          '<button type="submit" class="btn btn--primary">비밀번호 변경하기</button>' +
+        '</form>' +
       '</div>';
 
     view.querySelectorAll('[data-clear]').forEach(function (btn) {
@@ -298,6 +376,19 @@
         renderShell();
       }).catch(function (err) { toast(err.message, true); });
     }
+
+    document.getElementById('pin-change-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var cur = String(document.getElementById('pc-cur').value || '').trim();
+      var n1 = String(document.getElementById('pc-new').value || '').trim();
+      var n2 = String(document.getElementById('pc-new2').value || '').trim();
+      if (!/^\d{4}$/.test(cur) || !/^\d{4}$/.test(n1)) { toast('비밀번호는 숫자 4자리로 입력해 주세요.', true); return; }
+      if (n1 !== n2) { toast('새 비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
+      call('setMyPin', cur, n1).then(function () {
+        toast('비밀번호 4자리를 변경했어요.');
+        e.target.reset();
+      }).catch(function (err) { toast(err.message, true); });
+    });
   }
 
   function recruitModeSelectHtml(id, currentMode) {
@@ -848,13 +939,22 @@
             '<td><select class="select" data-role>' + ['PENDING','STAFF','TEAM_ADMIN','SUPER_ADMIN','DISABLED'].map(function (r) {
               return '<option value="' + r + '"' + (s.role === r ? ' selected' : '') + '>' + r + '</option>';
             }).join('') + '</select></td>' +
-            '<td><button class="btn btn--sm btn--primary" data-save-st>저장</button></td></tr>';
+            '<td class="btn-row"><button class="btn btn--sm btn--primary" data-save-st>저장</button><button class="btn btn--sm" data-reset-pin>비밀번호 초기화</button></td></tr>';
         }).join('') + '</tbody></table></div>';
       view.querySelectorAll('[data-save-st]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var tr = btn.closest('tr');
           call('updateStaff', tr.dataset.em, { role: tr.querySelector('[data-role]').value })
             .then(function () { toast('권한을 저장했어요.'); })
+            .catch(function (e) { toast(e.message, true); });
+        });
+      });
+      view.querySelectorAll('[data-reset-pin]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var tr = btn.closest('tr');
+          if (!confirm(tr.dataset.em + ' 계정의 비밀번호를 초기화할까요?')) return;
+          call('resetStaffPin', tr.dataset.em)
+            .then(function () { toast('비밀번호를 초기화했어요. 다음 로그인 시 새 4자리를 설정합니다.'); })
             .catch(function (e) { toast(e.message, true); });
         });
       });
@@ -875,7 +975,8 @@
     call('getBootstrap').then(function (data) {
       boot = data;
       if (['STAFF', 'TEAM_ADMIN', 'SUPER_ADMIN'].indexOf(boot.user.role) >= 0) {
-        renderShell();
+        if (boot.pinRequired) renderPinGate();
+        else renderShell();
       } else {
         renderGate();
       }

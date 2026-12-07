@@ -54,6 +54,7 @@ function getBootstrap() {
 
   return {
     user: u,
+    pinRequired: ROLE_RANK_[u.role] >= 1 && !isPinVerified_(u.email),
     teams: teams,
     codes: codes,
     sheetUrl: ss.getUrl(),
@@ -208,7 +209,7 @@ function setupSheets() {
       'consentPrivacy','consentSensitive','consentAt','status','assignee','staffMemo','contactedAt',
       'updatedAt','updatedBy','purgeAt'
     ],
-    Staff: ['email','name','team','position','ext','role','createdAt','approvedAt','approvedBy','lastLoginAt'],
+    Staff: ['email','name','team','position','ext','role','createdAt','approvedAt','approvedBy','lastLoginAt','pinHash'],
     Teams: ['teamId','teamName','shortName','color','icon','phone','chatWebhookUrl','notifyNew','notifyStatus','active','order'],
     Codes: ['group','code','label','shortLabel','icon','extra','order'],
     Settings: ['key','value'],
