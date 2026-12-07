@@ -26,6 +26,8 @@ let debounceTimer = null;
 
 function renderFilterGroups(container, state, prefix) {
   if (!container || !meta) return;
+  const teamHit = (meta.teams || []).find(t => t.id === state.team || t.name === state.team);
+  const selectedTeamName = teamHit ? teamHit.name : state.team;
   container.innerHTML = `
     <div class="filter-group">
       <div class="filter-group__title">모집 상태</div>
@@ -62,7 +64,7 @@ function renderFilterGroups(container, state, prefix) {
 
     <div class="filter-group">
       <div class="filter-group__title">사업팀</div>
-      <div class="chip-list">${renderChoiceChips(meta.teams || [], state.team, `${prefix}-team`)}</div>
+      <div class="chip-list">${renderChoiceChips((meta.teams || []).map(t => ({ ...t, code: t.name })), selectedTeamName, `${prefix}-team`)}</div>
     </div>
   `;
 }
@@ -81,7 +83,7 @@ function updateMobileBar() {
 function updateSheetPreviewCount() {
   const btn = document.getElementById('sheet-apply-btn');
   if (!btn || !allPrograms) return;
-  const matched = filterAndSortPrograms(allPrograms, draftFilters);
+  const matched = filterAndSortPrograms(allPrograms, draftFilters, meta);
   btn.textContent = `${matched.length}개 결과 보기`;
 }
 
@@ -114,7 +116,7 @@ function renderResults() {
     return;
   }
 
-  const matched = filterAndSortPrograms(allPrograms, filters);
+  const matched = filterAndSortPrograms(allPrograms, filters, meta);
   if (countEl) {
     countEl.innerHTML = `총 <strong>${matched.length}</strong>개 프로그램`;
   }

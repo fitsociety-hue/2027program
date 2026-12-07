@@ -108,16 +108,24 @@ const LIFE_EQUIV = {
 };
 
 /** 프로그램 목록 필터링 + 정렬 */
-export function filterAndSortPrograms(programs, filters) {
+export function filterAndSortPrograms(programs, filters, meta = null) {
   const list = Array.isArray(programs) ? programs : [];
+  // 팀 필터는 ID(T01 등)가 들어와도 실제 팀명(예: 건강문화팀)으로 해석해 p.teamName과 정확히 비교
+  let filterTeamName = String(filters.team || '').trim();
+  if (filterTeamName && meta && Array.isArray(meta.teams)) {
+    const hit = meta.teams.find(t => t.id === filterTeamName || t.name === filterTeamName);
+    if (hit && hit.name) filterTeamName = hit.name;
+  }
+
   const filtered = list.filter(p => {
     if (filters.life) {
       const lifeArr = Array.isArray(p.lifecycle) ? p.lifecycle : [];
       const accepted = LIFE_EQUIV[filters.life] || [filters.life];
       if (!lifeArr.some(code => accepted.includes(code))) return false;
     }
-    if (filters.team) {
-      if (p.team !== filters.team && p.teamName !== filters.team) return false;
+    if (filterTeamName) {
+      const pName = String(p.teamName || p.team || '').trim();
+      if (pName !== filterTeamName) return false;
     }
     if (filters.target) {
       const tArr = Array.isArray(p.targetTags) ? p.targetTags : [];

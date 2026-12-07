@@ -76,7 +76,9 @@ export function renderProgramCard(p) {
   const hasShort = !!(p.nameShort && p.nameShort.trim() && p.nameShort.trim() !== p.name.trim());
   const period = fmtPeriodShort(p.periodStart, p.periodEnd, p.periodText);
   const scheduleShort = p.schedule ? p.schedule.split('(')[0].trim() : '';
-  const dateLine = [period, scheduleShort].filter(Boolean).join(' · ');
+  const dateLine = (!scheduleShort || period === scheduleShort || period.includes(scheduleShort))
+    ? period
+    : (scheduleShort.includes(period) ? scheduleShort : [period, scheduleShort].filter(Boolean).join(' · '));
   const cap = capacityText(p.capacity);
   const targetLine = [p.target, cap ? `정원 ${cap}` : ''].filter(Boolean).join(' · ');
 

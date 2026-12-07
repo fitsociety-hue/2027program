@@ -57,15 +57,15 @@ function renderTeams(meta, programs) {
   const counts = {};
   if (Array.isArray(programs)) {
     for (const p of programs) {
-      counts[p.team] = (counts[p.team] || 0) + 1;
-      counts[p.teamName] = (counts[p.teamName] || 0) + 1;
+      const tn = String(p.teamName || p.team || '').trim();
+      if (tn) counts[tn] = (counts[tn] || 0) + 1;
     }
   }
   el.innerHTML = meta.teams.map(t => {
-    const cnt = counts[t.id] ?? counts[t.name];
+    const cnt = counts[t.name];
     return `
       <li>
-        <a class="team-card" href="programs.html?team=${encodeURIComponent(t.id)}">
+        <a class="team-card" href="programs.html?team=${encodeURIComponent(t.name)}">
           <img src="assets/img/team/${escapeHtml(t.icon || 'planning')}.svg" alt="" width="44" height="44">
           <span class="team-card__name">${escapeHtml(t.name)}</span>
           <span class="team-card__meta">${Number.isFinite(cnt) ? `프로그램 ${cnt}개` : '프로그램 보기'}</span>
