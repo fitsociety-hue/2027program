@@ -51,14 +51,14 @@
     }).join('');
     appEl.innerHTML =
       '<div class="card gate">' +
-      '<h1>직원 회원가입</h1>' +
-      '<p>강동어울림복지관 계정(<strong>' + esc(u.email) + '</strong>)으로 처음 접속하셨어요. 정보를 입력하면 관리자 승인 후 사용하실 수 있습니다.</p>' +
+      '<h1>직원 간편 회원가입</h1>' +
+      '<p>강동어울림복지관 구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 로그인되었습니다. 이름·사업팀명·직통전화번호를 입력하시면 담당 프로그램의 신청·문의가 개인 대시보드에 자동으로 연결됩니다.</p>' +
       '<form id="signup-form">' +
-      '<div class="field"><label>이름 *</label><input class="input" name="name" required></div>' +
-      '<div class="field"><label>소속 사업팀 *</label><select class="select" name="team" required><option value="">선택</option>' + teamOpts + '</select></div>' +
-      '<div class="field"><label>직위</label><input class="input" name="position" placeholder="예: 사회복지사"></div>' +
-      '<div class="field"><label>직통전화번호 (또는 내선)</label><input class="input" name="ext" placeholder="예: 02-478-0741 또는 201"></div>' +
-      '<button type="submit" class="btn btn--primary">가입 승인 요청</button>' +
+      '<div class="field"><label>이름 *</label><input class="input" name="name" required placeholder="예: 홍길동"></div>' +
+      '<div class="field"><label>소속 사업팀명 *</label><select class="select" name="team" required><option value="">선택</option>' + teamOpts + '</select></div>' +
+      '<div class="field"><label>직통전화번호 *</label><input class="input" name="ext" required placeholder="예: 070-4215-2200 (CSV 문의번호와 자동 매칭)"></div>' +
+      '<div class="field"><label>직위 (선택)</label><input class="input" name="position" placeholder="예: 사회복지사"></div>' +
+      '<button type="submit" class="btn btn--primary" style="width:100%">간편 가입하고 내 대시보드 시작하기</button>' +
       '</form></div>';
     document.getElementById('signup-form').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -195,16 +195,68 @@
 
   function renderDashboard() {
     var view = document.getElementById('view');
+    var u = boot.user;
     call('getDashboard').then(function (d) {
+      var myApps = d.myApplications || [];
+      var myProgs = d.myPrograms || [];
+      var profileWarn = !u.ext
+        ? '<div class="card" style="background:var(--warning-50);border-color:#F5D9A8;margin-bottom:16px"><strong>직통전화번호가 등록되지 않았어요.</strong> <button type="button" class="btn btn--sm" id="dash-go-profile-warn" style="margin-left:8px">직통전화번호 등록하기</button></div>'
+        : '';
+
       view.innerHTML =
-        '<div class="page-bar"><h1>대시보드</h1></div>' +
+        '<div class="page-bar">' +
+          '<div>' +
+            '<h1>' + esc(u.name || u.email) + '님의 개인 관리 대시보드</h1>' +
+            '<div style="color:var(--gray-600);font-size:14px;margin-top:4px">소속: <strong>' + esc(u.team || '미지정') + '</strong> · 직통전화: <strong>' + esc(u.ext || '미등록') + '</strong> · ' + esc(u.email) + '</div>' +
+          '</div>' +
+          '<div class="btn-row">' +
+            '<button type="button" class="btn" id="dash-go-profile">👤 내 정보 수정·삭제</button>' +
+            '<button type="button" class="btn btn--primary" id="dash-refresh">새로고침</button>' +
+          '</div>' +
+        '</div>' +
+        profileWarn +
         '<div class="stat-grid">' +
-          '<div class="stat"><div class="stat__label">오늘 신규 신청</div><div class="stat__val">' + d.todayNew + '건</div></div>' +
-          '<div class="stat"><div class="stat__label">미처리 신청 (접수·확인중)</div><div class="stat__val">' + d.pending + '건</div></div>' +
-          '<div class="stat"><div class="stat__label">최근 7일 연락완료</div><div class="stat__val">' + d.weekContacted + '건</div></div>' +
-          '<div class="stat"><div class="stat__label">평균 1차 연락 소요일</div><div class="stat__val">' + d.avgContactDays + '일</div></div>' +
-          '<div class="stat"><div class="stat__label">등록 프로그램 수</div><div class="stat__val">' + d.progCount + '개</div></div>' +
+          '<div class="stat"><div class="stat__label">내 담당 미처리 문의</div><div class="stat__val">' + (d.myPending || 0) + '건</div></div>' +
+          '<div class="stat"><div class="stat__label">내 담당 전체 신청</div><div class="stat__val">' + (d.myTotal || 0) + '건</div></div>' +
+          '<div class="stat"><div class="stat__label">내 담당 프로그램</div><div class="stat__val">' + (d.myProgramCount || 0) + '개</div></div>' +
+          '<div class="stat"><div class="stat__label">최근 7일 연락완료</div><div class="stat__val">' + (d.weekContacted || 0) + '건</div></div>' +
+        '</div>' +
+        '<div class="card" style="margin-top:16px">' +
+          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">📩 내 담당 프로그램 문의 · 신청 내역</h2><span style="font-size:13px;color:var(--gray-600)">사업팀명 + 직통전화번호 자동 매칭</span></div>' +
+          (myApps.length
+            ? '<div class="table-wrap"><table><thead><tr><th>상태</th><th>접수번호</th><th>접수일시</th><th>프로그램명</th><th>신청자</th><th>문의 내용</th><th>처리</th></tr></thead><tbody>' +
+              myApps.map(function (a) {
+                return '<tr>' +
+                  '<td><span class="badge badge--' + esc(a.status) + '">' + esc(a.status) + '</span></td>' +
+                  '<td>' + esc(a.appId) + '</td>' +
+                  '<td>' + esc(a.createdAt.slice(0, 16).replace('T', ' ')) + '</td>' +
+                  '<td><strong>' + esc(a.programName) + '</strong></td>' +
+                  '<td>' + esc(a.nameMasked) + '<br><small>' + esc(a.phoneMasked) + '</small></td>' +
+                  '<td>' + esc(a.inquiryPreview || '-') + '</td>' +
+                  '<td><button class="btn btn--sm btn--primary" data-dash-app="' + esc(a.appId) + '">상세·연락</button></td>' +
+                '</tr>';
+              }).join('') +
+              '</tbody></table></div>'
+            : '<p style="color:var(--gray-600)">아직 매칭된 문의·신청 내역이 없어요. 담당 프로그램의 <strong>사업팀명</strong>과 <strong>문의(직통전화번호)</strong>가 내 정보와 일치하면 여기에 자동으로 표시됩니다.</p>') +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">📋 내 담당 프로그램 (' + myProgs.length + '개)</h2></div>' +
+          (myProgs.length
+            ? '<div class="table-wrap"><table><thead><tr><th>상태</th><th>프로그램명</th><th>사업팀</th><th>문의전화</th><th>일정</th></tr></thead><tbody>' +
+              myProgs.map(function (p) {
+                return '<tr><td><span class="badge badge--' + esc(p.status) + '">' + esc(p.status) + '</span></td><td><strong>' + esc(p.name) + '</strong></td><td>' + esc(p.team) + '</td><td>' + esc(p.contactPhone) + '</td><td>' + esc(p.schedule || '-') + '</td></tr>';
+              }).join('') +
+              '</tbody></table></div>'
+            : '<p style="color:var(--gray-600)">매칭된 담당 프로그램이 없습니다. 내 정보 설정에서 사업팀명과 직통전화번호를 확인해 주세요.</p>') +
         '</div>';
+
+      document.getElementById('dash-go-profile').addEventListener('click', function () { state.page = 'profile'; renderShell(); });
+      var warnBtn = document.getElementById('dash-go-profile-warn');
+      if (warnBtn) warnBtn.addEventListener('click', function () { state.page = 'profile'; renderShell(); });
+      document.getElementById('dash-refresh').addEventListener('click', renderDashboard);
+      view.querySelectorAll('[data-dash-app]').forEach(function (b) {
+        b.addEventListener('click', function () { openAppModal(b.dataset.dashApp, renderDashboard); });
+      });
     }).catch(function (e) { view.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
   }
 

@@ -62,7 +62,15 @@ function getBootstrap() {
   };
 }
 
-/** 대시보드 통계 */
+/** 전화번호 숫자 정규화 후 일치 여부 판별 */
+function isPhoneMatched_(staffExt, progPhone) {
+  var a = String(staffExt || '').replace(/\D/g, '');
+  var b = String(progPhone || '').replace(/\D/g, '');
+  if (!a || !b) return false;
+  return a === b || (a.length >= 4 && b.endsWith(a)) || (b.length >= 4 && a.endsWith(b));
+}
+
+/** 직원 개인별 맞춤 대시보드 (사업팀명 + 직통전화번호 매칭 프로그램 & 신청/문의 목록 포함) */
 function getDashboard() {
   var u = requireRole_('STAFF');
   var ss = getSS_();
@@ -71,13 +79,70 @@ function getDashboard() {
   var today = todayKST_();
   var weekAgo = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
 
+  var progById = {};
+  var myPrograms = [];
+  for (var p = 0; p < progs.length; p++) {
+    var pr = progs[p];
+    if (String(pr.status || '') === 'DELETED') continue;
+    progById[String(pr.id || '').trim()] = pr;
+
+    var pTeam = String(pr.team || '').trim();
+    var pPhone = String(pr.contactPhone || '').trim();
+    var teamMatch = u.team && pTeam === u.team;
+    var phoneMatch = isPhoneMatched_(u.ext, pPhone);
+    var isMine = (u.ext && phoneMatch && (!u.team || teamMatch)) || (!u.ext && teamMatch);
+
+    if (isMine) {
+      myPrograms.push({
+        id: String(pr.id || ''),
+        name: String(pr.name || ''),
+        status: String(pr.status || ''),
+        team: pTeam,
+        contactPhone: pPhone,
+        schedule: String(pr.schedule || ''),
+      });
+    }
+  }
+
   var todayNew = 0, pending = 0, weekContacted = 0;
+  var myPending = 0, myTotal = 0;
   var totalHours = 0, contactedCnt = 0;
   var byTeam = {};
+  var myApplications = [];
 
   for (var i = 0; i < apps.length; i++) {
     var a = apps[i];
-    if (u.role !== 'SUPER_ADMIN' && String(a.team || '').trim() !== u.team) continue;
+    var aTeam = String(a.team || '').trim();
+    var aProg = progById[String(a.programId || '').trim()] || {};
+    var aPhone = String(aProg.contactPhone || '').trim();
+
+    // 개인 담당 매칭 조건: (1) assignee가 본인 이메일이거나, (2) 프로그램 사업팀명+직통전화번호 일치
+    var assignedToMe = String(a.assignee || '').toLowerCase().trim() === u.email;
+    var matchedByProfile = u.ext
+      ? (isPhoneMatched_(u.ext, aPhone) && (!u.team || aTeam === u.team))
+      : (u.team && aTeam === u.team);
+    var isMyApp = assignedToMe || matchedByProfile;
+
+    if (isMyApp) {
+      myTotal++;
+      if (a.status === 'NEW' || a.status === 'CHECKING') myPending++;
+      myApplications.push({
+        appId: String(a.appId || ''),
+        createdAt: String(a.createdAt || ''),
+        programId: String(a.programId || ''),
+        programName: String(a.programName || ''),
+        team: aTeam,
+        contactPhone: aPhone,
+        nameMasked: maskName_(a.name),
+        phoneMasked: maskPhone_(a.phone),
+        registered: String(a.registered || ''),
+        inquiryPreview: String(a.inquiry || '').trim().slice(0, 80),
+        status: String(a.status || 'NEW'),
+        assignee: String(a.assignee || ''),
+      });
+    }
+
+    if (u.role !== 'SUPER_ADMIN' && aTeam !== u.team && !isMyApp) continue;
     var createdDay = String(a.createdAt || '').slice(0, 10);
     var st = String(a.status || 'NEW');
     if (createdDay === today) todayNew++;
@@ -90,21 +155,26 @@ function getDashboard() {
         contactedCnt++;
       }
     }
-    var tn = String(a.team || '미분류');
+    var tn = aTeam || '미분류';
     byTeam[tn] = (byTeam[tn] || 0) + 1;
   }
 
-  var progCount = progs.filter(function (p) {
-    if (String(p.status || '') === 'DELETED') return false;
-    return u.role === 'SUPER_ADMIN' || String(p.team || '').trim() === u.team;
+  var progCount = progs.filter(function (pr) {
+    if (String(pr.status || '') === 'DELETED') return false;
+    return u.role === 'SUPER_ADMIN' || String(pr.team || '').trim() === u.team;
   }).length;
 
   return {
     todayNew: todayNew,
     pending: pending,
+    myPending: myPending,
+    myTotal: myTotal,
     weekContacted: weekContacted,
     avgContactDays: contactedCnt ? Math.round((totalHours / contactedCnt / 24) * 10) / 10 : 0,
     progCount: progCount,
+    myProgramCount: myPrograms.length,
+    myPrograms: myPrograms.slice(0, 20),
+    myApplications: myApplications.reverse().slice(0, 50),
     byTeam: byTeam,
   };
 }

@@ -169,15 +169,14 @@ export function applyOrgChrome(meta) {
     el.textContent = hours;
   });
 
-  const adminLink = document.getElementById('staff-login-link');
-  if (adminLink) {
+  document.querySelectorAll('#staff-login-link, [data-staff-login]').forEach(el => {
     if (CONFIG.ADMIN_URL) {
-      adminLink.href = CONFIG.ADMIN_URL;
-      adminLink.hidden = false;
+      el.href = CONFIG.ADMIN_URL;
+      el.hidden = false;
     } else {
-      adminLink.hidden = true;
+      el.hidden = true;
     }
-  }
+  });
 }
 
 let initialized = false;

@@ -112,6 +112,9 @@ function submitApplication_(body) {
     }
     appId = prefix + ('0000' + seq).slice(-4);
 
+    // 담당자 자동 매칭: 프로그램의 사업팀명 + 문의(직통전화번호) ↔ Staff 시트(team + ext)
+    var matchedAssignee = matchStaffForProgram_(ss, prog.teamName || prog.team, prog.contactPhone || '');
+
     // 6. 수식 주입 방지 적용 후 행 추가
     sh.appendRow([
       safeCell_(appId),
@@ -134,7 +137,7 @@ function submitApplication_(body) {
       hasDisability === 'Y' ? consentSensitive : '',
       nowIso,
       'NEW',
-      '',
+      safeCell_(matchedAssignee),
       '',
       '',
       nowIso,
@@ -181,4 +184,32 @@ function findTeamForNotify_(ss, teamId, teamName) {
     }
   }
   return null;
+}
+
+/** 프로그램의 사업팀명 + 직통전화번호(문의)로 Staff 시트에서 담당 직원 이메일 자동 매칭 */
+function matchStaffForProgram_(ss, teamName, contactPhone) {
+  var staffRows = readSheetObjects_(ss, 'Staff');
+  var pDigits = String(contactPhone || '').replace(/\D/g, '');
+  var tName = String(teamName || '').trim();
+  var exactBoth = '';
+  var phoneOnly = '';
+
+  for (var i = 0; i < staffRows.length; i++) {
+    var s = staffRows[i];
+    var role = String(s.role || '').trim().toUpperCase();
+    if (role === 'DISABLED' || role === 'PENDING') continue;
+    var sDigits = String(s.ext || '').replace(/\D/g, '');
+    var sTeam = String(s.team || '').trim();
+    var phoneMatch = pDigits && sDigits && (sDigits === pDigits || (sDigits.length >= 4 && pDigits.endsWith(sDigits)));
+    var teamMatch = tName && sTeam && sTeam === tName;
+
+    if (teamMatch && phoneMatch) {
+      exactBoth = String(s.email || '').trim();
+      break;
+    }
+    if (phoneMatch && !phoneOnly) {
+      phoneOnly = String(s.email || '').trim();
+    }
+  }
+  return exactBoth || phoneOnly || '';
 }

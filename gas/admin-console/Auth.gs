@@ -76,7 +76,7 @@ function assertTeamScope_(u, team) {
   if (!team || u.team !== team) throw new Error('FORBIDDEN');
 }
 
-/** 미등록 직원 회원가입 (role=PENDING) */
+/** 미등록 직원 간편 회원가입 (구글 워크스페이스 계정 자동 승인 기본 지원) */
 function registerStaff(form) {
   var u = currentUser_();
   if (u.role !== 'UNREGISTERED') {
@@ -85,23 +85,26 @@ function registerStaff(form) {
   var name = String((form && form.name) || '').trim();
   var team = String((form && form.team) || '').trim();
   var position = String((form && form.position) || '').trim();
-  var ext = String((form && form.ext) || '').trim();
+  var ext = String((form && form.ext) || '').replace(/-{2,}/g, '-').trim();
   if (name.length < 2 || !team) {
-    throw new Error('이름과 소속 팀을 입력해 주세요.');
+    throw new Error('이름과 소속 사업팀을 입력해 주세요.');
   }
 
   var ss = getSS_();
   var sh = ss.getSheetByName('Staff');
   var now = nowISO_();
-  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), 'PENDING', now, '', '', now]);
+  var autoApprove = String(PropertiesService.getScriptProperties().getProperty('AUTO_APPROVE_STAFF') || 'Y').toUpperCase() !== 'N';
+  var initRole = autoApprove ? 'STAFF' : 'PENDING';
+
+  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), initRole, now, autoApprove ? now : '', autoApprove ? 'auto-workspace' : '', now]);
   invalidateStaffCache_(u.email);
-  logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + team);
+  logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + team + ' / ' + ext + ' (' + initRole + ')');
 
   try {
     notifyStaffSignup_({ email: u.email, name: name, team: team, position: position }, ss);
   } catch (e) { /* ignore */ }
 
-  return { ok: true, role: 'PENDING' };
+  return { ok: true, role: initRole };
 }
 
 /** 로그인한 직원 본인의 개인 정보(이름 · 사업팀명 · 직통전화번호) 추가 · 수정 · 삭제 */

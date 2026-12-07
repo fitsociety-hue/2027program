@@ -63,7 +63,15 @@ function getBootstrap() {
   };
 }
 
-/** 대시보드 통계 */
+/** 전화번호 숫자 정규화 후 일치 여부 판별 */
+function isPhoneMatched_(staffExt, progPhone) {
+  var a = String(staffExt || '').replace(/\D/g, '');
+  var b = String(progPhone || '').replace(/\D/g, '');
+  if (!a || !b) return false;
+  return a === b || (a.length >= 4 && b.endsWith(a)) || (b.length >= 4 && a.endsWith(b));
+}
+
+/** 직원 개인별 맞춤 대시보드 (사업팀명 + 직통전화번호 매칭 프로그램 & 신청/문의 목록 포함) */
 function getDashboard() {
   var u = requireRole_('STAFF');
   var ss = getSS_();
@@ -72,13 +80,70 @@ function getDashboard() {
   var today = todayKST_();
   var weekAgo = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
 
+  var progById = {};
+  var myPrograms = [];
+  for (var p = 0; p < progs.length; p++) {
+    var pr = progs[p];
+    if (String(pr.status || '') === 'DELETED') continue;
+    progById[String(pr.id || '').trim()] = pr;
+
+    var pTeam = String(pr.team || '').trim();
+    var pPhone = String(pr.contactPhone || '').trim();
+    var teamMatch = u.team && pTeam === u.team;
+    var phoneMatch = isPhoneMatched_(u.ext, pPhone);
+    var isMine = (u.ext && phoneMatch && (!u.team || teamMatch)) || (!u.ext && teamMatch);
+
+    if (isMine) {
+      myPrograms.push({
+        id: String(pr.id || ''),
+        name: String(pr.name || ''),
+        status: String(pr.status || ''),
+        team: pTeam,
+        contactPhone: pPhone,
+        schedule: String(pr.schedule || ''),
+      });
+    }
+  }
+
   var todayNew = 0, pending = 0, weekContacted = 0;
+  var myPending = 0, myTotal = 0;
   var totalHours = 0, contactedCnt = 0;
   var byTeam = {};
+  var myApplications = [];
 
   for (var i = 0; i < apps.length; i++) {
     var a = apps[i];
-    if (u.role !== 'SUPER_ADMIN' && String(a.team || '').trim() !== u.team) continue;
+    var aTeam = String(a.team || '').trim();
+    var aProg = progById[String(a.programId || '').trim()] || {};
+    var aPhone = String(aProg.contactPhone || '').trim();
+
+    // 개인 담당 매칭 조건: (1) assignee가 본인 이메일이거나, (2) 프로그램 사업팀명+직통전화번호 일치
+    var assignedToMe = String(a.assignee || '').toLowerCase().trim() === u.email;
+    var matchedByProfile = u.ext
+      ? (isPhoneMatched_(u.ext, aPhone) && (!u.team || aTeam === u.team))
+      : (u.team && aTeam === u.team);
+    var isMyApp = assignedToMe || matchedByProfile;
+
+    if (isMyApp) {
+      myTotal++;
+      if (a.status === 'NEW' || a.status === 'CHECKING') myPending++;
+      myApplications.push({
+        appId: String(a.appId || ''),
+        createdAt: String(a.createdAt || ''),
+        programId: String(a.programId || ''),
+        programName: String(a.programName || ''),
+        team: aTeam,
+        contactPhone: aPhone,
+        nameMasked: maskName_(a.name),
+        phoneMasked: maskPhone_(a.phone),
+        registered: String(a.registered || ''),
+        inquiryPreview: String(a.inquiry || '').trim().slice(0, 80),
+        status: String(a.status || 'NEW'),
+        assignee: String(a.assignee || ''),
+      });
+    }
+
+    if (u.role !== 'SUPER_ADMIN' && aTeam !== u.team && !isMyApp) continue;
     var createdDay = String(a.createdAt || '').slice(0, 10);
     var st = String(a.status || 'NEW');
     if (createdDay === today) todayNew++;
@@ -91,21 +156,26 @@ function getDashboard() {
         contactedCnt++;
       }
     }
-    var tn = String(a.team || '미분류');
+    var tn = aTeam || '미분류';
     byTeam[tn] = (byTeam[tn] || 0) + 1;
   }
 
-  var progCount = progs.filter(function (p) {
-    if (String(p.status || '') === 'DELETED') return false;
-    return u.role === 'SUPER_ADMIN' || String(p.team || '').trim() === u.team;
+  var progCount = progs.filter(function (pr) {
+    if (String(pr.status || '') === 'DELETED') return false;
+    return u.role === 'SUPER_ADMIN' || String(pr.team || '').trim() === u.team;
   }).length;
 
   return {
     todayNew: todayNew,
     pending: pending,
+    myPending: myPending,
+    myTotal: myTotal,
     weekContacted: weekContacted,
     avgContactDays: contactedCnt ? Math.round((totalHours / contactedCnt / 24) * 10) / 10 : 0,
     progCount: progCount,
+    myProgramCount: myPrograms.length,
+    myPrograms: myPrograms.slice(0, 20),
+    myApplications: myApplications.reverse().slice(0, 50),
     byTeam: byTeam,
   };
 }
@@ -511,7 +581,7 @@ function assertTeamScope_(u, team) {
   if (!team || u.team !== team) throw new Error('FORBIDDEN');
 }
 
-/** 미등록 직원 회원가입 (role=PENDING) */
+/** 미등록 직원 간편 회원가입 (구글 워크스페이스 계정 자동 승인 기본 지원) */
 function registerStaff(form) {
   var u = currentUser_();
   if (u.role !== 'UNREGISTERED') {
@@ -520,23 +590,26 @@ function registerStaff(form) {
   var name = String((form && form.name) || '').trim();
   var team = String((form && form.team) || '').trim();
   var position = String((form && form.position) || '').trim();
-  var ext = String((form && form.ext) || '').trim();
+  var ext = String((form && form.ext) || '').replace(/-{2,}/g, '-').trim();
   if (name.length < 2 || !team) {
-    throw new Error('이름과 소속 팀을 입력해 주세요.');
+    throw new Error('이름과 소속 사업팀을 입력해 주세요.');
   }
 
   var ss = getSS_();
   var sh = ss.getSheetByName('Staff');
   var now = nowISO_();
-  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), 'PENDING', now, '', '', now]);
+  var autoApprove = String(PropertiesService.getScriptProperties().getProperty('AUTO_APPROVE_STAFF') || 'Y').toUpperCase() !== 'N';
+  var initRole = autoApprove ? 'STAFF' : 'PENDING';
+
+  sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), initRole, now, autoApprove ? now : '', autoApprove ? 'auto-workspace' : '', now]);
   invalidateStaffCache_(u.email);
-  logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + team);
+  logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + team + ' / ' + ext + ' (' + initRole + ')');
 
   try {
     notifyStaffSignup_({ email: u.email, name: name, team: team, position: position }, ss);
   } catch (e) { /* ignore */ }
 
-  return { ok: true, role: 'PENDING' };
+  return { ok: true, role: initRole };
 }
 
 /** 로그인한 직원 본인의 개인 정보(이름 · 사업팀명 · 직통전화번호) 추가 · 수정 · 삭제 */
