@@ -9,7 +9,7 @@ export const CONFIG = Object.freeze({
 
   /** 직원용 관리 콘솔 (GAS 웹앱 B · 액세스: 강동어울림복지관의 모든 사용자)
    *  배포 후 URL을 입력하면 하단 '직원 로그인' 링크가 나타납니다. 비워 두면 링크가 숨겨집니다. */
-  ADMIN_URL: 'https://script.google.com/macros/s/AKfycbxWeCgcLgjLi-AIsen7rDSwe3bxovFZjKOa4uS91GiSMjqlwKBOy61OciDuDEJp9w4/exec',
+  ADMIN_URL: 'https://script.google.com/macros/s/AKfycbwhSyCVjPYiq8UOiXtKo7G8O9S2DWtMkQHmoN8vCTiR-MPhNe_WPO9tlBxL2y768L1M/exec',
 
   ORG_NAME: '강동어울림복지관',
   ORG_PHONE: '02-478-0741',
