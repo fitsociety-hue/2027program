@@ -85,12 +85,23 @@ function getMeta_() {
   return out;
 }
 
-function computeDisplayState_(status, recruitStart, recruitEnd, today) {
+function computeDisplayState_(status, recruitStart, recruitEnd, today, recruitMode) {
   if (status === 'ON_HOLD') {
     return { displayStatus: 'ON_HOLD', dday: null, canApply: false, applyBlockedReason: '잠시 접수를 중단했어요' };
   }
   if (status === 'CLOSED') {
     return { displayStatus: 'CLOSED', dday: null, canApply: false, applyBlockedReason: '종결된 프로그램이에요' };
+  }
+  // 관리 콘솔에서 지정한 모집 상태(상시모집 / 모집예정 / 모집완료) 우선 반영
+  var mode = String(recruitMode || '').trim().toUpperCase();
+  if (mode === 'UPCOMING') {
+    return { displayStatus: 'UPCOMING', dday: null, canApply: false, applyBlockedReason: '모집 예정이에요' };
+  }
+  if (mode === 'CLOSED') {
+    return { displayStatus: 'CLOSED', dday: null, canApply: false, applyBlockedReason: '모집이 완료되었어요' };
+  }
+  if (mode === 'ALWAYS') {
+    return { displayStatus: 'ALWAYS', dday: null, canApply: true, applyBlockedReason: '' };
   }
   if (recruitStart && today < recruitStart) {
     var untilStart = daysBetween_(today, recruitStart);
@@ -146,7 +157,7 @@ function buildPublicPrograms_(ss, settings) {
 
     var recruitStart = fmtDateVal_(p.recruitStart);
     var recruitEnd = fmtDateVal_(p.recruitEnd);
-    var state = computeDisplayState_(st, recruitStart, recruitEnd, today);
+    var state = computeDisplayState_(st, recruitStart, recruitEnd, today, p.recruitMode);
 
     var rawTeam = String(p.team || '').trim();
     var teamId = teamById[rawTeam] ? rawTeam : (teamByName[rawTeam] || rawTeam);

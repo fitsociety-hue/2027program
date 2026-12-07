@@ -49,15 +49,18 @@
     var teamOpts = (boot.teams || []).map(function (t) {
       return '<option value="' + esc(t.teamName) + '">' + esc(t.teamName) + '</option>';
     }).join('');
+    var posOpts = ['팀원', '팀장', '사무국장', '관장'].map(function (p) {
+      return '<option value="' + p + '">' + p + '</option>';
+    }).join('');
     appEl.innerHTML =
       '<div class="card gate">' +
       '<h1>직원 간편 회원가입</h1>' +
-      '<p>강동어울림복지관 구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 로그인되었습니다. 이름·사업팀명·직통전화번호를 입력하시면 담당 프로그램의 신청·문의가 개인 대시보드에 자동으로 연결됩니다.</p>' +
+      '<p>강동어울림복지관 구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 로그인되었습니다. 이름·직위·사업팀명·직통전화번호를 입력하시면 권한에 맞는 관리 대시보드가 열립니다.</p>' +
       '<form id="signup-form">' +
       '<div class="field"><label>이름 *</label><input class="input" name="name" required placeholder="예: 홍길동"></div>' +
-      '<div class="field"><label>소속 사업팀명 *</label><select class="select" name="team" required><option value="">선택</option>' + teamOpts + '</select></div>' +
-      '<div class="field"><label>직통전화번호 *</label><input class="input" name="ext" required placeholder="예: 070-4215-2200 (CSV 문의번호와 자동 매칭)"></div>' +
-      '<div class="field"><label>직위 (선택)</label><input class="input" name="position" placeholder="예: 사회복지사"></div>' +
+      '<div class="field"><label>직위 *</label><select class="select" name="position" id="sg-pos" required>' + posOpts + '</select></div>' +
+      '<div class="field"><label>소속 사업팀명 (팀장·팀원 필수)</label><select class="select" name="team" id="sg-team"><option value="">전체/선택 안 함</option>' + teamOpts + '</select></div>' +
+      '<div class="field"><label>직통전화번호</label><input class="input" name="ext" placeholder="예: 070-4215-2200 (CSV 문의번호와 자동 매칭)"></div>' +
       '<button type="submit" class="btn btn--primary" style="width:100%">간편 가입하고 내 대시보드 시작하기</button>' +
       '</form></div>';
     document.getElementById('signup-form').addEventListener('submit', function (e) {
@@ -91,7 +94,7 @@
       '<div class="layout">' +
       '<aside class="sidebar">' +
         '<div class="sidebar__brand">강동어울림 관리 콘솔</div>' +
-        '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong><br>' + esc(u.team || '전체') + ' · ' + esc(u.role) + '</div>' +
+        '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
             return '<button type="button" class="nav-btn' + (state.page === n.id ? ' is-active' : '') + '" data-nav="' + n.id + '">' + n.label + '</button>';
@@ -129,11 +132,15 @@
       var sel = u.team === t.teamName ? ' selected' : '';
       return '<option value="' + esc(t.teamName) + '"' + sel + '>' + esc(t.teamName) + '</option>';
     }).join('');
+    var posOpts = ['관장', '사무국장', '팀장', '팀원'].map(function (p) {
+      var sel = (u.position || '팀원') === p ? ' selected' : '';
+      return '<option value="' + p + '"' + sel + '>' + p + '</option>';
+    }).join('');
 
     view.innerHTML =
       '<div class="page-bar"><h1>내 정보 설정</h1></div>' +
       '<div class="card" style="max-width:640px">' +
-        '<p style="margin-top:0;color:var(--gray-600)">구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 자동 로그인되었습니다. 이름, 사업팀명, 직통전화번호를 추가·수정·삭제할 수 있습니다.</p>' +
+        '<p style="margin-top:0;color:var(--gray-600)">구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 자동 로그인되었습니다. 이름, 직위(관장/사무국장/팀장/팀원), 사업팀명, 직통전화번호를 수정·삭제할 수 있습니다.</p>' +
         '<form id="profile-form">' +
           '<div class="field">' +
             '<label for="pf-name">이름</label>' +
@@ -143,16 +150,20 @@
             '</div>' +
           '</div>' +
           '<div class="field">' +
+            '<label for="pf-pos">직위 (권한 자동 연동: 관장·사무국장=전체 / 팀장=소속팀 / 팀원=본인담당)</label>' +
+            '<select id="pf-pos" class="select" name="position">' + posOpts + '</select>' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="pf-team">사업팀명</label>' +
             '<div class="btn-row">' +
-              '<select id="pf-team" class="select" name="team" style="flex:1"><option value="">소속 팀 없음</option>' + teamOpts + '</select>' +
+              '<select id="pf-team" class="select" name="team" style="flex:1"><option value="">소속 팀 없음 (전체)</option>' + teamOpts + '</select>' +
               '<button type="button" class="btn btn--danger btn--sm" data-clear="pf-team" title="사업팀명 삭제">삭제</button>' +
             '</div>' +
           '</div>' +
           '<div class="field">' +
             '<label for="pf-ext">직통전화번호</label>' +
             '<div class="btn-row">' +
-              '<input id="pf-ext" class="input" name="ext" maxlength="20" placeholder="예: 02-478-0741 또는 내선 201" value="' + esc(u.ext) + '" style="flex:1">' +
+              '<input id="pf-ext" class="input" name="ext" maxlength="20" placeholder="예: 070-4215-2200" value="' + esc(u.ext) + '" style="flex:1">' +
               '<button type="button" class="btn btn--danger btn--sm" data-clear="pf-ext" title="직통전화번호 삭제">삭제</button>' +
             '</div>' +
           '</div>' +
@@ -179,6 +190,7 @@
       e.preventDefault();
       saveProfile({
         name: document.getElementById('pf-name').value.trim(),
+        position: document.getElementById('pf-pos').value.trim(),
         team: document.getElementById('pf-team').value.trim(),
         ext: document.getElementById('pf-ext').value.trim(),
       });
@@ -187,10 +199,33 @@
     function saveProfile(patch) {
       call('updateMyProfile', patch).then(function (updated) {
         boot.user = updated;
-        toast('개인 정보를 저장했어요.');
+        toast('개인 정보 및 직위 권한을 저장했어요.');
         renderShell();
       }).catch(function (err) { toast(err.message, true); });
     }
+  }
+
+  function recruitModeSelectHtml(id, currentMode) {
+    var m = currentMode || 'ALWAYS';
+    return '<select class="select" data-recruit-mode="' + esc(id) + '" style="min-width:110px;min-height:32px;padding:4px 8px;font-size:13px">' +
+      '<option value="ALWAYS"' + (m === 'ALWAYS' ? ' selected' : '') + '>상시모집</option>' +
+      '<option value="UPCOMING"' + (m === 'UPCOMING' ? ' selected' : '') + '>모집예정</option>' +
+      '<option value="CLOSED"' + (m === 'CLOSED' ? ' selected' : '') + '>모집완료</option>' +
+    '</select>';
+  }
+
+  function bindRecruitModeSelects(container, onChanged) {
+    container.querySelectorAll('[data-recruit-mode]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var pid = sel.dataset.recruitMode;
+        var mode = sel.value;
+        call('setRecruitMode', pid, mode).then(function () {
+          var labels = { ALWAYS: '상시모집', UPCOMING: '모집예정', CLOSED: '모집완료' };
+          toast('모집 상태를 [' + labels[mode] + '](으)로 변경했어요.');
+          if (onChanged) onChanged();
+        }).catch(function (e) { toast(e.message, true); });
+      });
+    });
   }
 
   function renderDashboard() {
@@ -199,63 +234,104 @@
     call('getDashboard').then(function (d) {
       var myApps = d.myApplications || [];
       var myProgs = d.myPrograms || [];
-      var profileWarn = !u.ext
-        ? '<div class="card" style="background:var(--warning-50);border-color:#F5D9A8;margin-bottom:16px"><strong>직통전화번호가 등록되지 않았어요.</strong> <button type="button" class="btn btn--sm" id="dash-go-profile-warn" style="margin-left:8px">직통전화번호 등록하기</button></div>'
+      var scope = d.scope || 'SELF';
+      var titleText = scope === 'ALL'
+        ? esc(u.name || u.email) + ' ' + esc(u.position || '관리자') + '님 · 복지관 전체 관리 대시보드'
+        : (scope === 'TEAM'
+          ? esc(u.name || u.email) + ' 팀장님 · ' + esc(u.team || '') + ' 관리 대시보드'
+          : esc(u.name || u.email) + '님 · 개인 담당 관리 대시보드');
+      var progTitle = scope === 'ALL'
+        ? '📋 복지관 전체 프로그램 관리 (' + myProgs.length + '개)'
+        : (scope === 'TEAM'
+          ? '📋 ' + esc(u.team || '소속팀') + ' 프로그램 관리 (' + myProgs.length + '개)'
+          : '📋 내 담당 프로그램 관리 (' + myProgs.length + '개)');
+      var appTitle = scope === 'ALL'
+        ? '📩 복지관 전체 문의 · 신청 내역'
+        : (scope === 'TEAM' ? '📩 ' + esc(u.team || '소속팀') + ' 문의 · 신청 내역' : '📩 내 담당 프로그램 문의 · 신청 내역');
+
+      var teamTable = (scope === 'ALL' && d.teamSummary && d.teamSummary.length)
+        ? '<div class="card" style="margin-top:16px"><h2 style="margin:0 0 10px;font-size:18px">🏢 사업팀별 전체 현황</h2><div class="table-wrap"><table><thead><tr><th>사업팀명</th><th>프로그램 수</th><th>미처리 문의</th><th>전체 신청</th></tr></thead><tbody>' +
+          d.teamSummary.map(function (t) {
+            return '<tr><td><strong>' + esc(t.team) + '</strong></td><td>' + t.programs + '개</td><td>' + t.pending + '건</td><td>' + t.apps + '건</td></tr>';
+          }).join('') + '</tbody></table></div></div>'
         : '';
 
       view.innerHTML =
         '<div class="page-bar">' +
           '<div>' +
-            '<h1>' + esc(u.name || u.email) + '님의 개인 관리 대시보드</h1>' +
-            '<div style="color:var(--gray-600);font-size:14px;margin-top:4px">소속: <strong>' + esc(u.team || '미지정') + '</strong> · 직통전화: <strong>' + esc(u.ext || '미등록') + '</strong> · ' + esc(u.email) + '</div>' +
+            '<h1>' + titleText + '</h1>' +
+            '<div style="color:var(--gray-600);font-size:14px;margin-top:4px">직위: <strong>' + esc(u.position || '팀원') + '</strong> · 소속: <strong>' + esc(u.team || '전체') + '</strong> · 직통전화: <strong>' + esc(u.ext || '미등록') + '</strong></div>' +
           '</div>' +
           '<div class="btn-row">' +
+            '<button type="button" class="btn btn--primary" id="dash-new-prog">+ 새 프로그램 추가</button>' +
             '<button type="button" class="btn" id="dash-go-profile">👤 내 정보 수정·삭제</button>' +
-            '<button type="button" class="btn btn--primary" id="dash-refresh">새로고침</button>' +
+            '<button type="button" class="btn" id="dash-refresh">새로고침</button>' +
           '</div>' +
         '</div>' +
-        profileWarn +
         '<div class="stat-grid">' +
-          '<div class="stat"><div class="stat__label">내 담당 미처리 문의</div><div class="stat__val">' + (d.myPending || 0) + '건</div></div>' +
-          '<div class="stat"><div class="stat__label">내 담당 전체 신청</div><div class="stat__val">' + (d.myTotal || 0) + '건</div></div>' +
-          '<div class="stat"><div class="stat__label">내 담당 프로그램</div><div class="stat__val">' + (d.myProgramCount || 0) + '개</div></div>' +
+          '<div class="stat"><div class="stat__label">미처리 문의</div><div class="stat__val">' + (d.myPending || 0) + '건</div></div>' +
+          '<div class="stat"><div class="stat__label">전체 신청</div><div class="stat__val">' + (d.myTotal || 0) + '건</div></div>' +
+          '<div class="stat"><div class="stat__label">관리 가능 프로그램</div><div class="stat__val">' + (d.myProgramCount || 0) + '개</div></div>' +
           '<div class="stat"><div class="stat__label">최근 7일 연락완료</div><div class="stat__val">' + (d.weekContacted || 0) + '건</div></div>' +
         '</div>' +
+        teamTable +
         '<div class="card" style="margin-top:16px">' +
-          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">📩 내 담당 프로그램 문의 · 신청 내역</h2><span style="font-size:13px;color:var(--gray-600)">사업팀명 + 직통전화번호 자동 매칭</span></div>' +
+          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">' + appTitle + '</h2></div>' +
           (myApps.length
-            ? '<div class="table-wrap"><table><thead><tr><th>상태</th><th>접수번호</th><th>접수일시</th><th>프로그램명</th><th>신청자</th><th>문의 내용</th><th>처리</th></tr></thead><tbody>' +
+            ? '<div class="table-wrap"><table><thead><tr><th>상태</th><th>접수번호</th><th>접수일시</th><th>프로그램명</th><th>사업팀</th><th>신청자</th><th>문의 내용</th><th>처리</th></tr></thead><tbody>' +
               myApps.map(function (a) {
                 return '<tr>' +
                   '<td><span class="badge badge--' + esc(a.status) + '">' + esc(a.status) + '</span></td>' +
                   '<td>' + esc(a.appId) + '</td>' +
                   '<td>' + esc(a.createdAt.slice(0, 16).replace('T', ' ')) + '</td>' +
                   '<td><strong>' + esc(a.programName) + '</strong></td>' +
+                  '<td>' + esc(a.team) + '</td>' +
                   '<td>' + esc(a.nameMasked) + '<br><small>' + esc(a.phoneMasked) + '</small></td>' +
                   '<td>' + esc(a.inquiryPreview || '-') + '</td>' +
                   '<td><button class="btn btn--sm btn--primary" data-dash-app="' + esc(a.appId) + '">상세·연락</button></td>' +
                 '</tr>';
               }).join('') +
               '</tbody></table></div>'
-            : '<p style="color:var(--gray-600)">아직 매칭된 문의·신청 내역이 없어요. 담당 프로그램의 <strong>사업팀명</strong>과 <strong>문의(직통전화번호)</strong>가 내 정보와 일치하면 여기에 자동으로 표시됩니다.</p>') +
+            : '<p style="color:var(--gray-600)">아직 접수된 문의·신청 내역이 없어요.</p>') +
         '</div>' +
         '<div class="card">' +
-          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">📋 내 담당 프로그램 (' + myProgs.length + '개)</h2></div>' +
+          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">' + progTitle + '</h2><span style="font-size:13px;color:var(--gray-600)">모집상태(상시모집·모집예정·모집완료) 즉시 변경 가능</span></div>' +
           (myProgs.length
-            ? '<div class="table-wrap"><table><thead><tr><th>상태</th><th>프로그램명</th><th>사업팀</th><th>문의전화</th><th>일정</th></tr></thead><tbody>' +
+            ? '<div class="table-wrap"><table><thead><tr><th>모집상태</th><th>프로그램명</th><th>사업팀</th><th>문의전화</th><th>일정</th><th>관리</th></tr></thead><tbody>' +
               myProgs.map(function (p) {
-                return '<tr><td><span class="badge badge--' + esc(p.status) + '">' + esc(p.status) + '</span></td><td><strong>' + esc(p.name) + '</strong></td><td>' + esc(p.team) + '</td><td>' + esc(p.contactPhone) + '</td><td>' + esc(p.schedule || '-') + '</td></tr>';
+                return '<tr>' +
+                  '<td>' + recruitModeSelectHtml(p.id, p.recruitMode) + '</td>' +
+                  '<td><strong>' + esc(p.name) + '</strong></td>' +
+                  '<td>' + esc(p.team) + '</td>' +
+                  '<td>' + esc(p.contactPhone) + '</td>' +
+                  '<td>' + esc(p.schedule || '-') + '</td>' +
+                  '<td class="btn-row">' +
+                    '<button class="btn btn--sm" data-dash-edit="' + esc(p.id) + '">수정</button>' +
+                    '<button class="btn btn--sm btn--danger" data-dash-del="' + esc(p.id) + '">삭제</button>' +
+                  '</td>' +
+                '</tr>';
               }).join('') +
               '</tbody></table></div>'
-            : '<p style="color:var(--gray-600)">매칭된 담당 프로그램이 없습니다. 내 정보 설정에서 사업팀명과 직통전화번호를 확인해 주세요.</p>') +
+            : '<p style="color:var(--gray-600)">관리 가능한 프로그램이 없습니다. 우측 상단 [+ 새 프로그램 추가]로 등록하거나 내 정보에서 사업팀명·직통전화번호를 확인해 주세요.</p>') +
         '</div>';
 
+      document.getElementById('dash-new-prog').addEventListener('click', function () { openProgramModal({}, renderDashboard); });
       document.getElementById('dash-go-profile').addEventListener('click', function () { state.page = 'profile'; renderShell(); });
-      var warnBtn = document.getElementById('dash-go-profile-warn');
-      if (warnBtn) warnBtn.addEventListener('click', function () { state.page = 'profile'; renderShell(); });
       document.getElementById('dash-refresh').addEventListener('click', renderDashboard);
+      bindRecruitModeSelects(view);
       view.querySelectorAll('[data-dash-app]').forEach(function (b) {
         b.addEventListener('click', function () { openAppModal(b.dataset.dashApp, renderDashboard); });
+      });
+      view.querySelectorAll('[data-dash-edit]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          call('getProgram', b.dataset.dashEdit).then(function (pr) { openProgramModal(pr, renderDashboard); }).catch(function (e) { toast(e.message, true); });
+        });
+      });
+      view.querySelectorAll('[data-dash-del]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('이 프로그램을 삭제할까요? (휴지통에서 복원 가능)')) return;
+          call('setProgramStatus', b.dataset.dashDel, 'DELETED', '').then(function () { toast('삭제했어요.'); renderDashboard(); }).catch(function (e) { toast(e.message, true); });
+        });
       });
     }).catch(function (e) { view.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
   }
@@ -280,24 +356,24 @@
       }).then(function (list) {
         var el = document.getElementById('prog-table');
         if (!list.length) { el.innerHTML = '<p>프로그램이 없습니다.</p>'; return; }
-        el.innerHTML = '<table><thead><tr><th>상태</th><th>ID</th><th>프로그램명</th><th>생애주기</th><th>사업팀</th><th>기간</th><th>작업</th></tr></thead><tbody>' +
+        el.innerHTML = '<table><thead><tr><th>모집상태</th><th>상태</th><th>프로그램명</th><th>카테고리</th><th>사업팀</th><th>작업</th></tr></thead><tbody>' +
           list.map(function (p) {
             return '<tr>' +
+              '<td>' + recruitModeSelectHtml(p.id, p.recruitMode) + '</td>' +
               '<td><span class="badge badge--' + esc(p.status) + '">' + esc(p.status) + '</span></td>' +
-              '<td>' + esc(p.id) + '</td>' +
-              '<td><strong>' + esc(p.name) + '</strong></td>' +
+              '<td><strong>' + esc(p.name) + '</strong><br><small>' + esc(p.id) + '</small></td>' +
               '<td>' + esc(p.lifecycle) + '</td>' +
               '<td>' + esc(p.team) + '</td>' +
-              '<td>' + esc(p.periodStart) + '~' + esc(p.periodEnd) + '</td>' +
               '<td class="btn-row">' +
                 '<button class="btn btn--sm" data-edit="' + esc(p.id) + '">수정</button>' +
                 '<button class="btn btn--sm" data-dup="' + esc(p.id) + '">복제</button>' +
-                (isTeamAdmin && p.status !== 'ON_HOLD' && p.status !== 'DELETED' ? '<button class="btn btn--sm" data-hold="' + esc(p.id) + '">보류</button>' : '') +
-                (isTeamAdmin && p.status === 'ON_HOLD' ? '<button class="btn btn--sm" data-pub="' + esc(p.id) + '">보류해제</button>' : '') +
-                (isTeamAdmin && p.status !== 'DELETED' ? '<button class="btn btn--sm btn--danger" data-del="' + esc(p.id) + '">삭제</button>' : '') +
-                (isTeamAdmin && p.status === 'DELETED' ? '<button class="btn btn--sm" data-restore="' + esc(p.id) + '">복원</button>' : '') +
+                (p.status !== 'ON_HOLD' && p.status !== 'DELETED' ? '<button class="btn btn--sm" data-hold="' + esc(p.id) + '">보류</button>' : '') +
+                (p.status === 'ON_HOLD' ? '<button class="btn btn--sm" data-pub="' + esc(p.id) + '">보류해제</button>' : '') +
+                (p.status !== 'DELETED' ? '<button class="btn btn--sm btn--danger" data-del="' + esc(p.id) + '">삭제</button>' : '') +
+                (p.status === 'DELETED' ? '<button class="btn btn--sm" data-restore="' + esc(p.id) + '">복원</button>' : '') +
               '</td></tr>';
           }).join('') + '</tbody></table>';
+        bindRecruitModeSelects(el);
 
         el.querySelectorAll('[data-edit]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -345,20 +421,21 @@
     load();
   }
 
-  function openProgramModal(p) {
+  function openProgramModal(p, onDone) {
     var root = document.getElementById('modal-root');
     var teamOpts = (boot.teams || []).map(function (t) {
       var sel = (p.team || boot.user.team) === t.teamName ? ' selected' : '';
       return '<option value="' + esc(t.teamName) + '"' + sel + '>' + esc(t.teamName) + '</option>';
     }).join('');
+    var rm = p.recruitMode || 'ALWAYS';
     root.innerHTML =
       '<div class="modal-bg"><div class="modal">' +
       '<div class="page-bar"><h1>' + (p.id ? '프로그램 수정 (' + esc(p.id) + ')' : '새 프로그램 등록') + '</h1><button class="btn btn--sm" id="close-modal">닫기</button></div>' +
       '<form id="prog-form">' +
       '<div class="grid-2">' +
         '<div class="field"><label>프로그램명 *</label><input class="input" name="name" maxlength="40" required value="' + esc(p.name) + '"></div>' +
-        '<div class="field"><label>모바일용 짧은 제목 (16자 이내)</label><input class="input" name="nameShort" maxlength="16" value="' + esc(p.nameShort) + '"></div>' +
-        '<div class="field"><label>생애주기 코드 (복수는 | 구분) *</label><input class="input" name="lifecycle" required placeholder="예: CHILD 또는 SENIOR" value="' + esc(p.lifecycle) + '"></div>' +
+        '<div class="field"><label>모집 상태 *</label><select class="select" name="recruitMode"><option value="ALWAYS"' + (rm === 'ALWAYS' ? ' selected' : '') + '>상시모집</option><option value="UPCOMING"' + (rm === 'UPCOMING' ? ' selected' : '') + '>모집예정</option><option value="CLOSED"' + (rm === 'CLOSED' ? ' selected' : '') + '>모집완료</option></select></div>' +
+        '<div class="field"><label>카테고리 *</label><input class="input" name="lifecycle" required placeholder="예: 영유아·아동, 청·장년, 중·고령, 전연령, 지역사회" value="' + esc(p.lifecycle) + '"></div>' +
         '<div class="field"><label>사업팀 *</label><select class="select" name="team">' + teamOpts + '</select></div>' +
         '<div class="field"><label>대상 *</label><input class="input" name="target" required placeholder="예: 만 7~12세 발달장애 아동" value="' + esc(p.target) + '"></div>' +
         '<div class="field"><label>대상유형 코드 (복수 |)</label><input class="input" name="targetTags" placeholder="예: DD|FAMILY" value="' + esc(p.targetTags) + '"></div>' +
@@ -390,7 +467,8 @@
         call('saveProgram', obj, p.updatedAt || '').then(function () {
           root.innerHTML = '';
           toast('저장했어요.');
-          renderPrograms();
+          if (onDone) onDone();
+          else renderPrograms();
         }).catch(function (e) { toast(e.message, true); });
       });
     });

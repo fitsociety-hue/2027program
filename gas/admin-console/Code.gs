@@ -79,25 +79,32 @@ function getDashboard() {
   var today = todayKST_();
   var weekAgo = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
 
+  var scope = (u.role === 'SUPER_ADMIN' || u.position === '관장' || u.position === '사무국장')
+    ? 'ALL'
+    : ((u.role === 'TEAM_ADMIN' || u.position === '팀장') ? 'TEAM' : 'SELF');
+
   var progById = {};
   var myPrograms = [];
+  var teamStats = {};
+
   for (var p = 0; p < progs.length; p++) {
     var pr = progs[p];
     if (String(pr.status || '') === 'DELETED') continue;
     progById[String(pr.id || '').trim()] = pr;
 
-    var pTeam = String(pr.team || '').trim();
+    var pTeam = String(pr.team || '').trim() || '미지정';
     var pPhone = String(pr.contactPhone || '').trim();
-    var teamMatch = u.team && pTeam === u.team;
-    var phoneMatch = isPhoneMatched_(u.ext, pPhone);
-    var isMine = (u.ext && phoneMatch && (!u.team || teamMatch)) || (!u.ext && teamMatch);
+    if (!teamStats[pTeam]) teamStats[pTeam] = { team: pTeam, programs: 0, apps: 0, pending: 0 };
+    teamStats[pTeam].programs++;
 
-    if (isMine) {
+    if (canManageProgram_(u, pr)) {
       myPrograms.push({
         id: String(pr.id || ''),
         name: String(pr.name || ''),
-        status: String(pr.status || ''),
+        status: String(pr.status || 'PUBLISHED'),
+        recruitMode: String(pr.recruitMode || 'ALWAYS'),
         team: pTeam,
+        managerName: String(pr.managerName || ''),
         contactPhone: pPhone,
         schedule: String(pr.schedule || ''),
       });
@@ -112,16 +119,20 @@ function getDashboard() {
 
   for (var i = 0; i < apps.length; i++) {
     var a = apps[i];
-    var aTeam = String(a.team || '').trim();
+    var aTeam = String(a.team || '').trim() || '미지정';
     var aProg = progById[String(a.programId || '').trim()] || {};
     var aPhone = String(aProg.contactPhone || '').trim();
+    if (!teamStats[aTeam]) teamStats[aTeam] = { team: aTeam, programs: 0, apps: 0, pending: 0 };
+    teamStats[aTeam].apps++;
+    if (a.status === 'NEW' || a.status === 'CHECKING') teamStats[aTeam].pending++;
 
-    // 개인 담당 매칭 조건: (1) assignee가 본인 이메일이거나, (2) 프로그램 사업팀명+직통전화번호 일치
     var assignedToMe = String(a.assignee || '').toLowerCase().trim() === u.email;
     var matchedByProfile = u.ext
       ? (isPhoneMatched_(u.ext, aPhone) && (!u.team || aTeam === u.team))
       : (u.team && aTeam === u.team);
-    var isMyApp = assignedToMe || matchedByProfile;
+    var isMyApp = scope === 'ALL'
+      ? true
+      : (scope === 'TEAM' ? (u.team && aTeam === u.team) : (assignedToMe || matchedByProfile));
 
     if (isMyApp) {
       myTotal++;
@@ -165,6 +176,7 @@ function getDashboard() {
   }).length;
 
   return {
+    scope: scope,
     todayNew: todayNew,
     pending: pending,
     myPending: myPending,
@@ -173,8 +185,9 @@ function getDashboard() {
     avgContactDays: contactedCnt ? Math.round((totalHours / contactedCnt / 24) * 10) / 10 : 0,
     progCount: progCount,
     myProgramCount: myPrograms.length,
-    myPrograms: myPrograms.slice(0, 20),
-    myApplications: myApplications.reverse().slice(0, 50),
+    myPrograms: myPrograms.slice(0, 100),
+    myApplications: myApplications.reverse().slice(0, 100),
+    teamSummary: scope === 'ALL' ? Object.keys(teamStats).map(function (k) { return teamStats[k]; }) : [],
     byTeam: byTeam,
   };
 }
@@ -187,7 +200,7 @@ function setupSheets() {
       'id','status','lifecycle','name','nameShort','summary','content','easyText','target','targetTags',
       'ageMin','ageMax','capacity','periodStart','periodEnd','schedule','recruitStart','recruitEnd',
       'team','managerName','contactPhone','contactExt','location','fee','imageKey','featured','sortOrder',
-      'holdReason','createdAt','createdBy','updatedAt','updatedBy'
+      'holdReason','createdAt','createdBy','updatedAt','updatedBy','recruitMode'
     ],
     Applications: [
       'appId','createdAt','programId','programName','team','applicantType','name','phone','birthDate',

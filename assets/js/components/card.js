@@ -58,7 +58,7 @@ export function renderStatusBadges(p) {
   } else if (st === 'ON_HOLD') {
     badges.push(`<span class="badge badge--hold"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-pause"></use></svg>잠시 중단</span>`);
   } else {
-    badges.push(`<span class="badge badge--closed"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-lock"></use></svg>모집마감</span>`);
+    badges.push(`<span class="badge badge--closed"><svg aria-hidden="true"><use href="assets/img/icons.svg#i-lock"></use></svg>모집완료</span>`);
   }
 
   return badges.join('');
