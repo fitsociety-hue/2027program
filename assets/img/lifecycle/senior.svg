@@ -1,8 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <circle cx="32" cy="32" r="28" fill="#EEF4FC"/>
-  <circle cx="44" cy="21" r="5" fill="#F4B183" fill-opacity=".75" stroke="#2F62B8" stroke-width="2.2"/>
-  <path d="M12 45c7-6 14-6 20-3s12 3 20-3" fill="none" stroke="#6994D8" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="M22 44V29" stroke="#2F62B8" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="22" cy="25" r="8" fill="#DCE8F8" stroke="#2F62B8" stroke-width="2.5"/>
-  <path d="M36 47c2-4 5-6 9-6" fill="none" stroke="#2F62B8" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- 따뜻하게 웃는 중·고령 어르신 (둥근 안경 + 밝은 미소) -->
+  <circle cx="32" cy="24" r="9.5" fill="#FFFFFF" stroke="#2F62B8" stroke-width="2.5"/>
+  <!-- 부드러운 흰머리 앞머리 -->
+  <path d="M22.8 21.5c2.2-4.8 6-7 9.2-7s7 2.2 9.2 7c-2.8-1.5-5.8-2.2-9.2-2.2s-6.4.7-9.2 2.2Z" fill="#DCE8F8" stroke="#2F62B8" stroke-width="2" stroke-linejoin="round"/>
+  <!-- 둥근 안경 -->
+  <circle cx="28.3" cy="24.5" r="2.7" fill="none" stroke="#2F62B8" stroke-width="2"/>
+  <circle cx="35.7" cy="24.5" r="2.7" fill="none" stroke="#2F62B8" stroke-width="2"/>
+  <path d="M31 24.5h2" stroke="#2F62B8" stroke-width="2"/>
+  <!-- 따뜻한 미소 -->
+  <path d="M29.2 29.2a3.5 3.5 0 0 0 5.6 0" fill="none" stroke="#2F62B8" stroke-width="2" stroke-linecap="round"/>
+  <!-- 어깨 + 따뜻한 스카프 포인트 -->
+  <path d="M16 48c1.5-8.5 7.5-12.5 16-12.5s14.5 4 16 12.5" fill="#DCE8F8" stroke="#2F62B8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M26 36.5c2 2.8 10 2.8 12 0" fill="none" stroke="#F4B183" stroke-width="3.5" stroke-linecap="round"/>
 </svg>

@@ -58,7 +58,7 @@ function getBootstrap() {
     teams: teams,
     codes: codes,
     sheetUrl: ss.getUrl(),
-    publicSiteUrl: PropertiesService.getScriptProperties().getProperty('PUBLIC_SITE_URL') || '',
+    publicSiteUrl: PropertiesService.getScriptProperties().getProperty('PUBLIC_SITE_URL') || 'https://fitsociety-hue.github.io/2027program/',
     orgPhone: settings.ORG_PHONE || '02-478-0741',
   };
 }
