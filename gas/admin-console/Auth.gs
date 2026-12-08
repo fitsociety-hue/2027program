@@ -17,17 +17,8 @@ function currentUser_() {
   if (!email) throw new Error('UNAUTHORIZED');
   if (domain && !email.endsWith('@' + domain)) throw new Error('UNAUTHORIZED');
 
-  if (isMasterAdminSession_(email)) {
-    return {
-      email: email,
-      name: '총괄관리자',
-      team: '',
-      position: '관리자',
-      ext: '',
-      role: 'SUPER_ADMIN',
-      hasPin: true,
-      isMaster: true,
-    };
+  if (isMasterAdminSession_(u.email)) {
+    return { ok: true, dashboard: buildDashboard_(u, getSS_()) };
   }
 
   var cache = CacheService.getScriptCache();
@@ -153,8 +144,23 @@ function loginMasterAdmin(id, pw) {
   cache.remove(failKey);
   cache.put('master_ok:' + email, '1', 21600); // 6시간
   cache.put('pinok:' + email, '1', 21600);
-  logAudit_(email, 'MASTER_ADMIN_LOGIN', email, '관리자 대시보드 로그인');
-  return { ok: true };
+  var masterUser = {
+    email: email,
+    name: '총괄관리자',
+    team: '',
+    position: '관리자',
+    ext: '',
+    role: 'SUPER_ADMIN',
+    hasPin: true,
+    isMaster: true,
+  };
+  var ss = getSS_();
+  var dash = buildDashboard_(masterUser, ss);
+  try {
+    var auditSh = ss.getSheetByName('AuditLog');
+    if (auditSh) auditSh.appendRow([nowISO_(), safeCell_(email), 'MASTER_ADMIN_LOGIN', safeCell_(email), '관리자 대시보드 로그인']);
+  } catch (e) { /* ignore */ }
+  return { ok: true, user: masterUser, dashboard: dash };
 }
 
 /** 직위(관장/사무국장/팀장/팀원) → 시스템 권한(role) 자동 매핑 */
@@ -208,17 +214,8 @@ function verifyPin(rawPin) {
   if (u.role === 'UNREGISTERED' || u.role === 'DISABLED') throw new Error('FORBIDDEN');
   var pin = validatePin4_(rawPin);
 
-  if (isMasterAdminSession_(email)) {
-    return {
-      email: email,
-      name: '총괄관리자',
-      team: '',
-      position: '관리자',
-      ext: '',
-      role: 'SUPER_ADMIN',
-      hasPin: true,
-      isMaster: true,
-    };
+  if (isMasterAdminSession_(u.email)) {
+    return { ok: true, dashboard: buildDashboard_(u, getSS_()) };
   }
 
   var cache = CacheService.getScriptCache();
@@ -250,7 +247,7 @@ function verifyPin(rawPin) {
 
   cache.remove(failKey);
   markPinVerified_(u.email);
-  return { ok: true };
+  return { ok: true, dashboard: buildDashboard_(u, ss) };
 }
 
 /** 기존 가입자(비밀번호 미설정) 최초 4자리 설정 또는 비밀번호 변경 */

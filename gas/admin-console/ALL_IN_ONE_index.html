@@ -195,12 +195,24 @@
 
     document.getElementById('master-login-form').addEventListener('submit', function (e) {
       e.preventDefault();
+      var btn = e.target.querySelector('button[type="submit"]');
       var id = String(document.getElementById('ma-id').value || '').trim();
       var pw = String(document.getElementById('ma-pw').value || '').trim();
-      call('loginMasterAdmin', id, pw).then(function () {
-        toast('관리자 대시보드에 로그인했어요.');
-        init();
-      }).catch(function (err) { toast(err.message, true); });
+      if (btn) { btn.disabled = true; btn.textContent = '로그인 중…'; }
+      call('loginMasterAdmin', id, pw).then(function (res) {
+        if (boot && res && res.user) {
+          boot.user = res.user;
+          boot.pinRequired = false;
+          toast('관리자 대시보드에 로그인했어요.');
+          renderShell(res.dashboard);
+        } else {
+          toast('관리자 대시보드에 로그인했어요.');
+          init();
+        }
+      }).catch(function (err) {
+        if (btn) { btn.disabled = false; btn.textContent = '관리자 대시보드 열기'; }
+        toast(err.message, true);
+      });
     });
   }
 
@@ -292,10 +304,13 @@
           renderShell();
         }).catch(function (err) { toast(err.message, true); });
       } else {
-        call('verifyPin', p1).then(function () {
+        var submitBtn = e.target.querySelector('button[type="submit"]');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '로그인 중…'; }
+        call('verifyPin', p1).then(function (res) {
           boot.pinRequired = false;
-          renderShell();
+          renderShell(res && res.dashboard);
         }).catch(function (err) {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '로그인'; }
           toast(err.message, true);
           var el = document.getElementById('pg-pin');
           if (el) { el.value = ''; el.focus(); }
@@ -305,7 +320,7 @@
     appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
 
-  function renderShell() {
+  function renderShell(preloadedDash) {
     var u = boot.user;
     var isTeamAdmin = u.role === 'TEAM_ADMIN' || u.role === 'SUPER_ADMIN';
     var isSuper = u.role === 'SUPER_ADMIN';
@@ -323,7 +338,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.4</span></div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.5</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
@@ -361,7 +376,7 @@
     else if (state.page === 'settings') renderSettings();
     else if (state.page === 'staff') renderStaff();
     else if (state.page === 'audit') renderAudit();
-    else renderDashboard();
+    else renderDashboard(preloadedDash);
   }
 
   function renderProfile() {
@@ -500,10 +515,11 @@
     });
   }
 
-  function renderDashboard() {
+  function renderDashboard(preloadedDash) {
     var view = document.getElementById('view');
     var u = boot.user;
-    call('getDashboard').then(function (d) {
+    var promise = preloadedDash ? Promise.resolve(preloadedDash) : call('getDashboard');
+    promise.then(function (d) {
       var myApps = d.myApplications || [];
       var myProgs = d.myPrograms || [];
       var scope = d.scope || 'SELF';

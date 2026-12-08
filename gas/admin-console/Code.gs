@@ -14,52 +14,72 @@ function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
-/** 부트스트랩: 내 정보 · 팀 · 코드 · 기본 설정 (웹훅 제외) */
+/** 부트스트랩: 내 정보 · 팀 · 코드 · 기본 설정 (ScriptCache 10분 캐시로 초고속 로딩) */
 function getBootstrap() {
   var u = currentUser_();
-  var ss = getSS_();
+  var cache = CacheService.getScriptCache();
+  var ss = null;
 
-  // lastLoginAt 갱신
-  if (ROLE_RANK_[u.role] >= 1) {
-    var sh = ss.getSheetByName('Staff');
-    var rows = readSheetObjects_(ss, 'Staff');
-    for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i].email || '').toLowerCase().trim() === u.email) {
-        sh.getRange(rows[i]._row, 10).setValue(nowISO_());
-        break;
+  // lastLoginAt 갱신은 일반 직원에 한해 1시간 1회만 수행 (매 로그인마다 시트 쓰기 제거)
+  if (!u.isMaster && ROLE_RANK_[u.role] >= 1 && !cache.get('ll:' + u.email)) {
+    try {
+      ss = ss || getSS_();
+      var sh = ss.getSheetByName('Staff');
+      var rows = readSheetObjects_(ss, 'Staff');
+      for (var i = 0; i < rows.length; i++) {
+        if (String(rows[i].email || '').toLowerCase().trim() === u.email) {
+          sh.getRange(rows[i]._row, 10).setValue(nowISO_());
+          break;
+        }
       }
-    }
+      cache.put('ll:' + u.email, '1', 3600);
+    } catch (e) { /* ignore */ }
   }
 
-  var teams = readSheetObjects_(ss, 'Teams').map(function (t) {
-    return {
-      teamId: String(t.teamId || ''),
-      teamName: String(t.teamName || ''),
-      shortName: String(t.shortName || ''),
-      phone: String(t.phone || ''),
-      active: String(t.active || 'Y'),
+  var meta = null;
+  var cachedMeta = cache.get('boot:meta:v1');
+  if (cachedMeta) {
+    try { meta = JSON.parse(cachedMeta); } catch (e) { meta = null; }
+  }
+  if (!meta) {
+    ss = ss || getSS_();
+    var teams = readSheetObjects_(ss, 'Teams').map(function (t) {
+      return {
+        teamId: String(t.teamId || ''),
+        teamName: String(t.teamName || ''),
+        shortName: String(t.shortName || ''),
+        phone: String(t.phone || ''),
+        active: String(t.active || 'Y'),
+      };
+    });
+    var codes = readSheetObjects_(ss, 'Codes').map(function (c) {
+      return {
+        group: String(c.group || ''),
+        code: String(c.code || ''),
+        label: String(c.label || ''),
+        shortLabel: String(c.shortLabel || ''),
+        icon: String(c.icon || ''),
+        extra: String(c.extra || ''),
+      };
+    });
+    var settings = getSettingsMap_(ss);
+    meta = {
+      teams: teams,
+      codes: codes,
+      sheetUrl: ss.getUrl(),
+      orgPhone: settings.ORG_PHONE || '02-478-0741',
     };
-  });
-  var codes = readSheetObjects_(ss, 'Codes').map(function (c) {
-    return {
-      group: String(c.group || ''),
-      code: String(c.code || ''),
-      label: String(c.label || ''),
-      shortLabel: String(c.shortLabel || ''),
-      icon: String(c.icon || ''),
-      extra: String(c.extra || ''),
-    };
-  });
-  var settings = getSettingsMap_(ss);
+    try { cache.put('boot:meta:v1', JSON.stringify(meta), 600); } catch (e) { /* ignore */ }
+  }
 
   return {
     user: u,
     pinRequired: ROLE_RANK_[u.role] >= 1 && !isPinVerified_(u.email),
-    teams: teams,
-    codes: codes,
-    sheetUrl: ss.getUrl(),
+    teams: meta.teams,
+    codes: meta.codes,
+    sheetUrl: meta.sheetUrl,
     publicSiteUrl: PropertiesService.getScriptProperties().getProperty('PUBLIC_SITE_URL') || 'https://fitsociety-hue.github.io/2027program/',
-    orgPhone: settings.ORG_PHONE || '02-478-0741',
+    orgPhone: meta.orgPhone,
   };
 }
 
@@ -74,7 +94,10 @@ function isPhoneMatched_(staffExt, progPhone) {
 /** 직원 개인별 맞춤 대시보드 (사업팀명 + 직통전화번호 매칭 프로그램 & 신청/문의 목록 포함) */
 function getDashboard() {
   var u = requireRole_('STAFF');
-  var ss = getSS_();
+  return buildDashboard_(u, getSS_());
+}
+
+function buildDashboard_(u, ss) {
   var apps = readSheetObjects_(ss, 'Applications');
   var progs = readSheetObjects_(ss, 'Programs');
   var today = todayKST_();
