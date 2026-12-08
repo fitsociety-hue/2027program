@@ -881,23 +881,57 @@
       downloadCsv('강동어울림_2027_프로그램_간편양식.csv', tpl);
     });
 
+    /** RFC 4180 준수 내장 CSV 파서 (외부 CDN 없이 100% 자체 동작, 따옴표 안 줄바꿈·쉼표 완벽 지원) */
+    function parseCsvMatrix(text) {
+      var rows = [];
+      var row = [];
+      var cell = '';
+      var inQuotes = false;
+      var s = String(text || '').replace(/^\uFEFF/, '');
+      for (var i = 0; i < s.length; i++) {
+        var ch = s[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (s[i + 1] === '"') { cell += '"'; i++; }
+            else inQuotes = false;
+          } else {
+            cell += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ',') {
+            row.push(cell); cell = '';
+          } else if (ch === '\r') {
+            if (s[i + 1] === '\n') i++;
+            row.push(cell); rows.push(row); row = []; cell = '';
+          } else if (ch === '\n') {
+            row.push(cell); rows.push(row); row = []; cell = '';
+          } else {
+            cell += ch;
+          }
+        }
+      }
+      if (cell.length > 0 || row.length > 0) {
+        row.push(cell);
+        rows.push(row);
+      }
+      return rows;
+    }
+
     function parseSmartCsv(text) {
-      var raw = Papa.parse(text, { header: false, skipEmptyLines: false });
-      var matrix = (raw && raw.data) || [];
+      var matrix = parseCsvMatrix(text);
       var headerIdx = -1;
       for (var i = 0; i < Math.min(matrix.length, 15); i++) {
         var row = matrix[i] || [];
         var joined = row.map(function (c) { return String(c || '').trim(); }).join('|');
-        if (joined.indexOf('프로그램명') >= 0 && (joined.indexOf('생애주기') >= 0 || joined.indexOf('사업팀명') >= 0)) {
+        if (joined.indexOf('프로그램명') >= 0 && (joined.indexOf('생애주기') >= 0 || joined.indexOf('카테고리') >= 0 || joined.indexOf('사업팀명') >= 0)) {
           headerIdx = i;
           break;
         }
       }
-      if (headerIdx < 0) {
-        var fallback = Papa.parse(text, { header: true, skipEmptyLines: true });
-        return fallback.data || [];
-      }
-      var headers = matrix[headerIdx].map(function (h) { return String(h || '').trim(); });
+      if (headerIdx < 0) headerIdx = 0;
+      var headers = (matrix[headerIdx] || []).map(function (h) { return String(h || '').trim(); });
       var out = [];
       for (var r = headerIdx + 1; r < matrix.length; r++) {
         var cells = matrix[r] || [];
@@ -917,27 +951,37 @@
     function handleFile(file) {
       if (!file) return;
       currentFileName = file.name;
+      var outEl = document.getElementById('csv-out');
+      outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">📂 파일을 읽고 분석하는 중입니다…</p>';
       var reader = new FileReader();
       reader.onload = function () {
-        var buf = reader.result;
-        var text = new TextDecoder('utf-8').decode(buf);
-        if (text.indexOf('\uFFFD') >= 0) {
-          text = new TextDecoder('euc-kr').decode(buf);
+        try {
+          var buf = reader.result;
+          var text = new TextDecoder('utf-8').decode(buf);
+          if (text.indexOf('\uFFFD') >= 0) {
+            text = new TextDecoder('euc-kr').decode(buf);
+          }
+          parsedRows = parseSmartCsv(text);
+          document.getElementById('csv-dry-btn').disabled = parsedRows.length === 0;
+          document.getElementById('csv-run-btn').disabled = parsedRows.length === 0;
+          if (!parsedRows.length) {
+            outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">읽을 수 있는 프로그램 행이 없습니다. CSV 첫 줄(헤더)에 <strong>생애주기</strong>와 <strong>프로그램명</strong>이 있는지 확인해 주세요.</p>';
+            return;
+          }
+          if (document.getElementById('csv-auto').checked) {
+            outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ <strong>' + parsedRows.length + '행</strong>을 읽었습니다. 스프레드시트에 자동 등록하고 있어요… (잠시만 기다려 주세요)</p>';
+            runImport(false);
+          } else {
+            outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ <strong>' + parsedRows.length + '행</strong>을 읽었습니다. 검증 미리보기를 실행하고 있어요…</p>';
+            runImport(true);
+          }
+        } catch (err) {
+          outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ CSV 파일 읽기 오류: ' + esc(err && err.message ? err.message : String(err)) + '</p>';
+          toast('CSV 읽기 오류: ' + (err && err.message ? err.message : err), true);
         }
-        parsedRows = parseSmartCsv(text);
-        document.getElementById('csv-dry-btn').disabled = parsedRows.length === 0;
-        document.getElementById('csv-run-btn').disabled = parsedRows.length === 0;
-        if (!parsedRows.length) {
-          document.getElementById('csv-out').innerHTML = '<p style="color:var(--danger-600)">읽을 수 있는 프로그램 행이 없습니다. 헤더에 <strong>생애주기</strong>와 <strong>프로그램명</strong>이 있는지 확인해 주세요.</p>';
-          return;
-        }
-        if (document.getElementById('csv-auto').checked) {
-          document.getElementById('csv-out').innerHTML = '<p><strong>' + parsedRows.length + '행</strong>을 읽었어요. 자동으로 프로그램을 등록하고 있어요…</p>';
-          runImport(false);
-        } else {
-          document.getElementById('csv-out').innerHTML = '<p><strong>' + parsedRows.length + '행</strong>을 읽었어요. 검증 중이에요…</p>';
-          runImport(true);
-        }
+      };
+      reader.onerror = function () {
+        outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ 파일을 열 수 없습니다. 다른 프로그램(엑셀 등)에서 열려 있다면 닫고 다시 시도해 주세요.</p>';
       };
       reader.readAsArrayBuffer(file);
     }
@@ -958,11 +1002,19 @@
     function runImport(dryRun) {
       var mode = document.getElementById('csv-mode').value;
       var defStatus = document.getElementById('csv-status').value;
+      var outEl = document.getElementById('csv-out');
+      var dryBtn = document.getElementById('csv-dry-btn');
+      var runBtn = document.getElementById('csv-run-btn');
+      if (dryBtn) dryBtn.disabled = true;
+      if (runBtn) runBtn.disabled = true;
+      outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ ' + (dryRun ? '검증 미리보기를' : '스프레드시트에 등록을') + ' 진행하고 있습니다… (' + parsedRows.length + '행)</p>';
       call('importPrograms', parsedRows, mode, dryRun, currentFileName, defStatus)
         .then(function (r) {
+          if (dryBtn) dryBtn.disabled = false;
+          if (runBtn) runBtn.disabled = false;
           var dupN = r.dupSkipped || 0;
           toast((dryRun ? '검증 완료: ' : '등록 완료: ') + '신규 ' + r.success + '건 / 중복제외 ' + dupN + '건 / 실패 ' + r.fail + '건');
-          document.getElementById('csv-out').innerHTML =
+          outEl.innerHTML =
             '<div class="btn-row" style="justify-content:space-between;margin:10px 0">' +
               '<p style="margin:0"><strong>총 ' + r.total + '행</strong> · ' + (dryRun ? '신규 등록 예정 ' : '신규 등록 완료 ') + '<strong style="color:var(--success-600)">' + r.success + '건</strong> · 기존 중복 제외 <strong style="color:var(--blue-700)">' + dupN + '건</strong> · 안내/예시 제외 ' + (r.skipped || 0) + '건 · 실패 <strong style="color:var(--danger-600)">' + r.fail + '건</strong></p>' +
               (!dryRun ? '<button type="button" class="btn btn--primary btn--sm" id="csv-go-progs">📋 프로그램 관리에서 바로 보기</button>' : '') +
@@ -974,7 +1026,13 @@
             }).join('') + '</tbody></table></div>';
           var gp = document.getElementById('csv-go-progs');
           if (gp) gp.addEventListener('click', function () { state.page = 'programs'; renderShell(); });
-        }).catch(function (e) { toast(e.message, true); });
+        }).catch(function (e) {
+          if (dryBtn) dryBtn.disabled = false;
+          if (runBtn) runBtn.disabled = false;
+          var msg = e && e.message ? e.message : String(e);
+          outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ 등록 실패: ' + esc(msg) + '</p>';
+          toast('등록 실패: ' + msg, true);
+        });
     }
     document.getElementById('csv-dry-btn').addEventListener('click', function () { runImport(true); });
     document.getElementById('csv-run-btn').addEventListener('click', function () { runImport(false); });

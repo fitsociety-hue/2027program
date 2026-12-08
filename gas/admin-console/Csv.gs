@@ -95,7 +95,7 @@ function parseContactField_(rawContact, fallbackName, fallbackPhone) {
 
 /** 안내 행 · 예시 행 여부 판별 */
 function isTemplateGuideRow_(r) {
-  var life = String(r.lifecycle || r['생애주기'] || '').trim();
+  var life = String(r.lifecycle || r['생애주기'] || r['카테고리'] || '').trim();
   var name = String(r.name || r['프로그램명'] || '').trim();
   if (!life && !name) return true;
   if (/^생애\s*주기별로/.test(life) || /^프로그램\/서비스\s*명/.test(name)) return true;
@@ -179,7 +179,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
     var name = String(r.name || r['프로그램명'] || '').trim();
     if (!name) errs.push('프로그램명 누락');
 
-    var rawLife = String(r.lifecycle || r['생애주기'] || '').trim();
+    var rawLife = String(r.lifecycle || r['생애주기'] || r['카테고리'] || '').trim();
     var mappedLife = parseLifecyclesCsv_(rawLife, lifeMap);
     if (!mappedLife.length) errs.push('생애주기 값 오류: ' + (rawLife || '(비어있음)'));
 
