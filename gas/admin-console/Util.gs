@@ -2,6 +2,8 @@
  * Util.gs — 관리 콘솔 공통 유틸리티
  */
 var SS_MEMO_ = null;
+var CURRENT_TOKEN_ = '';
+var MEMO_AUTH_SECRET_ = '';
 var REQUIRED_SHEETS_ = ['Programs', 'Applications', 'Staff', 'Teams', 'Codes', 'Settings', 'AuditLog', 'ImportLog'];
 
 function getSS_() {
@@ -26,7 +28,10 @@ function ensureSheetsReady_(ss) {
   var cache = CacheService.getScriptCache();
   var flagKey = 'sheets_ready:' + ss.getId();
   if (cache.get(flagKey) === '1') return;
-  var missing = REQUIRED_SHEETS_.filter(function (n) { return !ss.getSheetByName(n); });
+  var missing = REQUIRED_SHEETS_.filter(function (n) {
+    var s = ss.getSheetByName(n);
+    return !s || s.getLastRow() === 0;
+  });
   if (missing.length) {
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -77,12 +82,69 @@ function readSheetObjects_(ss, sheetName) {
     var obj = { _row: i + 1 };
     for (var j = 0; j < headers.length; j++) {
       if (!headers[j]) continue;
-      if (row[j] !== '' && row[j] !== null && row[j] !== undefined) empty = false;
-      obj[headers[j]] = row[j];
+      var cell = row[j];
+      if (cell !== '' && cell !== null && cell !== undefined) empty = false;
+      // Google Sheets Date 객체를 즉시 문자열로 변환 (google.script.run Date 직렬화 null 버그 원천 차단)
+      if (cell && Object.prototype.toString.call(cell) === '[object Date]' && !isNaN(cell.getTime())) {
+        cell = Utilities.formatDate(cell, 'Asia/Seoul', "yyyy-MM-dd'T'HH:mm:ss'+09:00'");
+      }
+      obj[headers[j]] = cell;
     }
     if (!empty) out.push(obj);
   }
   return out;
+}
+
+function sha256HexAdmin_(str) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str || ''), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('');
+}
+
+function getAuthSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var sec = props.getProperty('AUTH_SECRET') || MEMO_AUTH_SECRET_;
+  if (!sec) {
+    sec = 'AWL2027-' + String(Math.random()).slice(2) + '-' + Date.now() + '-' + String(Math.random()).slice(2);
+    MEMO_AUTH_SECRET_ = sec;
+    if (props && typeof props.setProperty === 'function') {
+      try { props.setProperty('AUTH_SECRET', sec); } catch (e) { /* ignore */ }
+    }
+  }
+  return sec;
+}
+
+/** 서명된 세션 토큰 발급 (12시간 유효 · 다중 구글 계정/익명 웹앱 배포/모바일에서도 세션 100% 유지) */
+function createAuthToken_(userObj) {
+  var claims = {
+    email: String(userObj.email || '').toLowerCase().trim(),
+    name: String(userObj.name || ''),
+    team: String(userObj.team || ''),
+    position: String(userObj.position || ''),
+    ext: String(userObj.ext || ''),
+    role: String(userObj.role || 'STAFF'),
+    isMaster: !!userObj.isMaster,
+    exp: Date.now() + 12 * 3600 * 1000,
+  };
+  var payloadStr = encodeURIComponent(JSON.stringify(claims));
+  var sig = sha256HexAdmin_(payloadStr + ':HMAC:' + getAuthSecret_());
+  return payloadStr + '.' + sig;
+}
+
+function verifyAuthToken_(token) {
+  var t = String(token || '').trim();
+  var dot = t.lastIndexOf('.');
+  if (dot <= 0) return null;
+  var payloadStr = t.slice(0, dot);
+  var sig = t.slice(dot + 1);
+  var expected = sha256HexAdmin_(payloadStr + ':HMAC:' + getAuthSecret_());
+  if (sig.length !== expected.length || sig !== expected) return null;
+  try {
+    var claims = JSON.parse(decodeURIComponent(payloadStr));
+    if (!claims || !claims.exp || claims.exp < Date.now()) return null;
+    return claims;
+  } catch (e) {
+    return null;
+  }
 }
 
 function getSettingsMap_(ss) {

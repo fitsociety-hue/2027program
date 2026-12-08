@@ -14,6 +14,59 @@ function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
+/**
+ * 통합 JSON 문자열 RPC 게이트웨이
+ * - 서명 토큰(CURRENT_TOKEN_) 자동 주입으로 다중 계정·모바일·'모든 사용자' 배포 환경에서도 세션 100% 유지
+ * - 입출력을 모두 JSON 문자열로 직렬화해 google.script.run Date 직렬화 null 버그 및 오류 문구 유실 원천 차단
+ */
+function apiDispatch(token, fnName, argsJson) {
+  CURRENT_TOKEN_ = String(token || '');
+  var handlers = {
+    getBootstrap: getBootstrap,
+    getDashboard: getDashboard,
+    loginMasterAdmin: loginMasterAdmin,
+    loginStaffWithEmailPin: loginStaffWithEmailPin,
+    registerStaff: registerStaff,
+    verifyPin: verifyPin,
+    setMyPin: setMyPin,
+    lockSession: lockSession,
+    updateMyProfile: updateMyProfile,
+    listPrograms: listPrograms,
+    getProgram: getProgram,
+    saveProgram: saveProgram,
+    setProgramStatus: setProgramStatus,
+    setRecruitMode: setRecruitMode,
+    bulkSetRecruitMode: bulkSetRecruitMode,
+    duplicateProgram: duplicateProgram,
+    listApplications: listApplications,
+    getApplication: getApplication,
+    updateApplication: updateApplication,
+    exportApplications: exportApplications,
+    importPrograms: importPrograms,
+    exportPrograms: exportPrograms,
+    getSettings: getSettings,
+    saveSettings: saveSettings,
+    saveTeamNotify: saveTeamNotify,
+    testWebhook: testWebhook,
+    listStaff: listStaff,
+    updateStaff: updateStaff,
+    resetStaffPin: resetStaffPin,
+    getAuditLog: getAuditLog,
+  };
+  try {
+    var fn = handlers[String(fnName || '')];
+    if (!fn) throw new Error('알 수 없는 요청입니다: ' + fnName);
+    var args = argsJson ? JSON.parse(argsJson) : [];
+    var res = fn.apply(null, args);
+    return JSON.stringify({ ok: true, data: res === undefined ? null : res });
+  } catch (err) {
+    var msg = (err && err.message) ? String(err.message) : String(err);
+    return JSON.stringify({ ok: false, error: msg });
+  } finally {
+    CURRENT_TOKEN_ = '';
+  }
+}
+
 /** 부트스트랩: 내 정보 · 팀 · 코드 · 기본 설정 (ScriptCache 10분 캐시로 초고속 로딩) */
 function getBootstrap() {
   var u = currentUser_();
@@ -21,7 +74,7 @@ function getBootstrap() {
   var ss = null;
 
   // lastLoginAt 갱신은 일반 직원에 한해 1시간 1회만 수행 (매 로그인마다 시트 쓰기 제거)
-  if (!u.isMaster && ROLE_RANK_[u.role] >= 1 && !cache.get('ll:' + u.email)) {
+  if (!u.isMaster && u.email && ROLE_RANK_[u.role] >= 1 && !cache.get('ll:' + u.email)) {
     try {
       ss = ss || getSS_();
       var sh = ss.getSheetByName('Staff');
@@ -74,7 +127,7 @@ function getBootstrap() {
 
   return {
     user: u,
-    pinRequired: ROLE_RANK_[u.role] >= 1 && !isPinVerified_(u.email),
+    pinRequired: ROLE_RANK_[u.role] >= 1 && !u.tokenAuth && !u.isMaster && !isPinVerified_(u.email),
     teams: meta.teams,
     codes: meta.codes,
     sheetUrl: meta.sheetUrl,

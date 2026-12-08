@@ -188,6 +188,8 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
   var skippedCount = 0;
   var dupSkippedCount = 0;
   var seenBatchKeys = {};
+  var lastValidLife = ['ALL_AGE'];
+  var lastValidTeam = u.team || '';
 
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
@@ -198,12 +200,23 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
     }
 
     var errs = [];
-    var name = pickCol_(r, ['name', '프로그램명', '사업명'], /프로그램명|서비스명/).trim();
-    if (!name) errs.push('프로그램명 누락');
+    var name = pickCol_(r, ['name', '프로그램명', '사업명'], /프로그램명|서비스명|사업명/).trim();
+    if (!name) {
+      skippedCount++;
+      results.push({ rowIndex: i + 1, ok: true, skipped: true, name: '(빈 행)', errors: ['프로그램명 없음 제외'] });
+      continue;
+    }
 
     var rawLife = pickCol_(r, ['lifecycle', '생애주기', '카테고리'], /생애주기|카테고리/).trim();
-    var mappedLife = parseLifecyclesCsv_(rawLife, lifeMap);
-    if (!mappedLife.length) errs.push('생애주기 값 오류: ' + (rawLife || '(비어있음)'));
+    var mappedLife = rawLife ? parseLifecyclesCsv_(rawLife, lifeMap) : [];
+    if (mappedLife.length) {
+      lastValidLife = mappedLife;
+    } else if (!rawLife && lastValidLife.length) {
+      // 엑셀/시트 셀 병합으로 생애주기 칸이 비어 있는 경우 직전 행의 카테고리 자동 승계
+      mappedLife = lastValidLife.slice();
+    } else {
+      mappedLife = ['ALL_AGE'];
+    }
 
     var content = pickCol_(r, ['content', '내용', '프로그램내용'], /^내용|사업내용/).trim();
     var summary = pickCol_(r, ['summary', '한줄요약'], /요약/).trim();
@@ -227,7 +240,14 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
     var periodEnd = fmtDateVal_(r.periodEnd || r['기간종료']) || parsedPeriod.end;
     var schedule = String(r.schedule || r['운영일정'] || parsedPeriod.schedule || '').trim();
 
-    var rawTeam = (pickCol_(r, ['team', '사업팀명', '사업팀', '담당팀'], /사업팀|담당팀/) || u.team || '').trim();
+    var rawTeam = (pickCol_(r, ['team', '사업팀명', '사업팀', '담당팀'], /사업팀|담당팀/) || '').trim();
+    if (rawTeam) {
+      lastValidTeam = rawTeam;
+    } else if (lastValidTeam) {
+      rawTeam = lastValidTeam;
+    } else {
+      rawTeam = u.team || '강동어울림복지관';
+    }
     if (!rawTeam) errs.push('사업팀명 누락');
     if (rawTeam && !teamNames[rawTeam]) {
       if (u.role === 'SUPER_ADMIN') {
@@ -320,6 +340,10 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
     }
 
     var sh = ss.getSheetByName('Programs');
+    if (!sh || sh.getLastRow() === 0) {
+      setupSheetsOn_(ss);
+      sh = ss.getSheetByName('Programs');
+    }
     ensureRecruitModeCol_(sh);
     var now = nowISO_();
     var toAppend = [];

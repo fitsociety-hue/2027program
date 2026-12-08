@@ -111,13 +111,60 @@
     try { toast('처리 오류: ' + (r && r.message ? r.message : String(r)), true); } catch (e) { /* ignore */ }
   });
 
+  var TOKEN_STORAGE_KEY = 'awl_admin_token_v3';
+  var authToken = '';
+  try { authToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''; } catch (e) { authToken = ''; }
+  function setAuthToken(tok) {
+    authToken = String(tok || '');
+    try {
+      if (authToken) sessionStorage.setItem(TOKEN_STORAGE_KEY, authToken);
+      else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
   function call(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
-      var runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
-        reject(new Error((e && e.message) || String(e)));
-      });
-      runner[fn].apply(runner, args);
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('서버 응답 시간이 초과되었습니다. 네트워크 상태를 확인하고 다시 시도해 주세요.'));
+      }, 45000);
+
+      var runner = google.script.run
+        .withSuccessHandler(function (rawJson) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (rawJson == null || rawJson === '') {
+            reject(new Error('서버 응답이 비어 있습니다. 새로고침 후 다시 시도해 주세요.'));
+            return;
+          }
+          var env;
+          try {
+            env = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+          } catch (parseErr) {
+            reject(new Error('서버 응답 해석 오류: ' + parseErr.message));
+            return;
+          }
+          if (!env || env.ok !== true) {
+            reject(new Error((env && env.error) || '요청을 처리하지 못했습니다.'));
+            return;
+          }
+          var data = env.data;
+          if (data && typeof data === 'object' && data.token) {
+            setAuthToken(data.token);
+          }
+          resolve(data);
+        })
+        .withFailureHandler(function (e) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          reject(new Error((e && e.message) || String(e)));
+        });
+      runner.apiDispatch(authToken, fn, JSON.stringify(args));
     });
   }
 
@@ -177,15 +224,90 @@
   function backToMainHtml() {
     return '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--gray-100);text-align:center">' +
       '<a class="btn" href="' + esc(getPublicUrl()) + '" target="_top" style="width:100%">🏠 메인 페이지로 돌아가기</a>' +
-      '<div style="margin-top:8px;font-size:11px;color:var(--gray-500)">강동어울림 관리 콘솔 v2.8</div>' +
+      '<div style="margin-top:8px;font-size:11px;color:var(--gray-500)">강동어울림 관리 콘솔 v3.0</div>' +
     '</div>';
   }
 
   function gateTabsHtml(activeTab) {
-    return '<div class="btn-row" style="margin-bottom:16px;border-bottom:2px solid var(--gray-100);padding-bottom:10px">' +
-      '<button type="button" class="btn' + (activeTab === 'signup' ? ' btn--primary' : '') + '" data-gate-tab="signup" style="flex:1">👤 직원 회원가입</button>' +
-      '<button type="button" class="btn' + (activeTab === 'admin' ? ' btn--primary' : '') + '" data-gate-tab="admin" style="flex:1">🛡️ 관리자 대시보드</button>' +
+    return '<div class="btn-row" style="margin-bottom:16px;border-bottom:2px solid var(--gray-100);padding-bottom:10px;gap:6px">' +
+      '<button type="button" class="btn' + (activeTab === 'login' ? ' btn--primary' : '') + '" data-gate-tab="login" style="flex:1;padding:8px 6px;font-size:13px">🔑 직원 로그인</button>' +
+      '<button type="button" class="btn' + (activeTab === 'signup' ? ' btn--primary' : '') + '" data-gate-tab="signup" style="flex:1;padding:8px 6px;font-size:13px">👤 직원 회원가입</button>' +
+      '<button type="button" class="btn' + (activeTab === 'admin' ? ' btn--primary' : '') + '" data-gate-tab="admin" style="flex:1;padding:8px 6px;font-size:13px">🛡️ 관리자 대시보드</button>' +
     '</div>';
+  }
+
+  function bindGateTabClicks() {
+    appEl.querySelectorAll('[data-gate-tab]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var t = b.dataset.gateTab;
+        if (t === 'login') renderStaffLoginGate();
+        else if (t === 'signup') renderGate();
+        else if (t === 'admin') renderAdminLoginGate();
+      });
+    });
+  }
+
+  function enterDashboardFromAuth(res, successMsg) {
+    if (!boot) boot = { teams: [], codes: [], sheetUrl: '', publicSiteUrl: DEFAULT_PUBLIC_URL, orgPhone: '02-478-0741' };
+    if (res && res.token) setAuthToken(res.token);
+    if (res && res.user) {
+      boot.user = res.user;
+      boot.pinRequired = false;
+      state.page = 'dashboard';
+      if (successMsg) toast(successMsg);
+      renderShell(res.dashboard || null);
+      return;
+    }
+    if (successMsg) toast(successMsg);
+    init();
+  }
+
+  function renderStaffLoginGate(prefillEmail) {
+    var u = (boot && boot.user) || {};
+    var defDomain = u.orgDomain || 'gde.or.kr';
+    var emailVal = prefillEmail !== undefined ? prefillEmail : (u.email || '');
+    appEl.innerHTML =
+      '<div class="card gate">' +
+      gateTabsHtml('login') +
+      '<h1>직원 로그인</h1>' +
+      '<p style="color:var(--gray-600)">가입하신 복지관 이메일(<code>@' + esc(defDomain) + '</code>)과 <strong>숫자 4자리 비밀번호</strong>로 로그인해 주세요. (0으로 시작하는 비밀번호도 정상 지원됩니다.)</p>' +
+      '<form id="staff-login-form">' +
+        '<div class="field"><label for="sl-email">복지관 이메일 (또는 아이디) *</label>' +
+          '<input id="sl-email" class="input" name="email" required autocomplete="username" placeholder="예: hong@' + esc(defDomain) + '" value="' + esc(emailVal) + '"' + (emailVal ? '' : ' autofocus') + '>' +
+        '</div>' +
+        '<div class="field"><label for="sl-pin">비밀번호 4자리 *</label>' +
+          '<input id="sl-pin" class="input" name="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="current-password" placeholder="숫자 4자리 (예: 0123)"' + (emailVal ? ' autofocus' : '') + '>' +
+        '</div>' +
+        '<div id="staff-login-err" style="display:none;margin:10px 0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:13px;font-weight:600"></div>' +
+        '<button type="submit" class="btn btn--primary" style="width:100%">내 대시보드 로그인</button>' +
+      '</form>' +
+      '<p style="margin-top:12px;font-size:13px;color:var(--gray-600)">처음 이용하시나요? 상단 <strong>[👤 직원 회원가입]</strong> 탭에서 간편 가입해 주세요.</p>' +
+      backToMainHtml() + '</div>';
+
+    bindGateTabClicks();
+    document.getElementById('staff-login-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = e.target.querySelector('button[type="submit"]');
+      var errBox = document.getElementById('staff-login-err');
+      function showErr(m) {
+        if (errBox) { errBox.textContent = '❌ ' + m; errBox.style.display = 'block'; }
+        toast(m, true);
+      }
+      if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+      var em = String(document.getElementById('sl-email').value || '').trim();
+      var pin = String(document.getElementById('sl-pin').value || '').trim();
+      if (!em) { showErr('복지관 이메일을 입력해 주세요.'); return; }
+      if (!/^\d{4}$/.test(pin)) { showErr('비밀번호는 숫자 4자리로 입력해 주세요. (예: 0123)'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '로그인 중…'; }
+      call('loginStaffWithEmailPin', em, pin).then(function (res) {
+        enterDashboardFromAuth(res, '로그인되었습니다.');
+      }).catch(function (err) {
+        if (btn) { btn.disabled = false; btn.textContent = '내 대시보드 로그인'; }
+        showErr((err && err.message) || String(err));
+        var pEl = document.getElementById('sl-pin');
+        if (pEl) { pEl.value = ''; pEl.focus(); }
+      });
+    });
   }
 
   function renderAdminLoginGate() {
@@ -193,23 +315,15 @@
       '<div class="card gate">' +
       gateTabsHtml('admin') +
       '<h1>관리자 대시보드 로그인</h1>' +
-      '<p style="color:var(--gray-600)">관리자 아이디와 비밀번호를 입력하면 복지관 전체 사업·프로그램·신청 관리 대시보드로 이동합니다.</p>' +
+      '<p style="color:var(--gray-600)">관리자 아이디와 비밀번호를 입력하면 복지관 전체 사업·프로그램·신청 관리 대시보드로 즉시 이동합니다.</p>' +
       '<form id="master-login-form">' +
-        '<div class="field"><label for="ma-id">관리자 아이디</label><input id="ma-id" class="input" name="id" required autocomplete="username" placeholder="아이디 입력" autofocus></div>' +
+        '<div class="field"><label for="ma-id">관리자 아이디</label><input id="ma-id" class="input" name="id" required autocomplete="username" placeholder="아이디 입력 (예: admin)" autofocus></div>' +
         '<div class="field"><label for="ma-pw">비밀번호</label><input id="ma-pw" class="input" type="password" name="pw" required autocomplete="current-password" placeholder="비밀번호 입력"></div>' +
         '<div id="master-login-err" style="display:none;margin:10px 0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:13px;font-weight:600"></div>' +
         '<button type="submit" class="btn btn--primary" style="width:100%">관리자 대시보드 열기</button>' +
       '</form>' + backToMainHtml() + '</div>';
 
-    appEl.querySelectorAll('[data-gate-tab]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        if (b.dataset.gateTab === 'signup') {
-          if (boot.user.role === 'UNREGISTERED' || boot.user.role === 'PENDING' || boot.user.role === 'DISABLED') renderGate();
-          else renderPinGate();
-        }
-      });
-    });
-
+    bindGateTabClicks();
     document.getElementById('master-login-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = e.target.querySelector('button[type="submit"]');
@@ -219,15 +333,7 @@
       var pw = String(document.getElementById('ma-pw').value || '').trim();
       if (btn) { btn.disabled = true; btn.textContent = '로그인 중…'; }
       call('loginMasterAdmin', id, pw).then(function (res) {
-        if (boot && res && res.user) {
-          boot.user = res.user;
-          boot.pinRequired = false;
-          toast('관리자 대시보드에 로그인했어요.');
-          renderShell(res.dashboard);
-        } else {
-          toast('관리자 대시보드에 로그인했어요.');
-          init();
-        }
+        enterDashboardFromAuth(res, '관리자 대시보드에 로그인했어요.');
       }).catch(function (err) {
         if (btn) { btn.disabled = false; btn.textContent = '관리자 대시보드 열기'; }
         var msg = (err && err.message) || String(err);
@@ -238,27 +344,32 @@
   }
 
   function renderGate() {
-    var u = boot.user;
+    var u = (boot && boot.user) || {};
+    var defDomain = u.orgDomain || 'gde.or.kr';
     if (u.role === 'PENDING') {
       appEl.innerHTML = '<div class="card gate">' + gateTabsHtml('signup') + '<h1>승인 대기 중이에요</h1><p>가입 신청이 접수되었습니다. 총괄관리자 승인 후 이용하실 수 있습니다.</p><p class="muted">계정: ' + esc(u.email) + '</p>' + backToMainHtml() + '</div>';
-      appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
+      bindGateTabClicks();
       return;
     }
     if (u.role === 'DISABLED') {
       appEl.innerHTML = '<div class="card gate">' + gateTabsHtml('signup') + '<h1>이용이 중지된 계정이에요</h1><p>관리자에게 문의해 주세요.</p>' + backToMainHtml() + '</div>';
-      appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
+      bindGateTabClicks();
       return;
     }
     var teamOpts = getTeamOptionsHtml('');
     var posOpts = ['팀원', '팀장', '사무국장', '관장'].map(function (p) {
       return '<option value="' + p + '">' + p + '</option>';
     }).join('');
+    var emailNote = u.email
+      ? '구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)이 자동 확인되었습니다.'
+      : '복지관 이메일(<code>@' + esc(defDomain) + '</code>)과 정보를 입력해 간편 가입해 주세요.';
     appEl.innerHTML =
       '<div class="card gate">' +
       gateTabsHtml('signup') +
       '<h1>직원 간편 회원가입</h1>' +
-      '<p>강동어울림복지관 구글 워크스페이스 계정(<strong>' + esc(u.email) + '</strong>)으로 로그인되었습니다. 이름·직위·사업팀명·직통전화번호를 입력하시면 권한에 맞는 관리 대시보드가 열립니다.</p>' +
+      '<p>' + emailNote + ' 이름·직위·사업팀명·직통전화번호를 입력하시면 권한에 맞는 관리 대시보드가 바로 열립니다.</p>' +
       '<form id="signup-form">' +
+      '<div class="field"><label>복지관 이메일 (또는 아이디) *</label><input class="input" name="email" id="sg-email" required placeholder="예: hong@' + esc(defDomain) + '" value="' + esc(u.email || '') + '"></div>' +
       '<div class="field"><label>이름 *</label><input class="input" name="name" required placeholder="예: 홍길동"></div>' +
       '<div class="field"><label>직위 *</label><select class="select" name="position" id="sg-pos" required>' + posOpts + '</select></div>' +
       '<div class="field"><label>소속 사업팀명 (팀장·팀원 필수)</label><select class="select" name="team" id="sg-team"><option value="">전체/선택 안 함</option>' + teamOpts + '</select></div>' +
@@ -270,97 +381,80 @@
       '<div id="signup-err" style="display:none;margin:10px 0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:13px;font-weight:600"></div>' +
       '<button type="submit" class="btn btn--primary" style="width:100%">간편 가입하고 내 대시보드 시작하기</button>' +
       '</form>' + backToMainHtml() + '</div>';
+
+    bindGateTabClicks();
     document.getElementById('signup-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = e.target.querySelector('button[type="submit"]');
       var errBox = document.getElementById('signup-err');
-      function showErr(m) {
-        if (errBox) { errBox.textContent = '❌ ' + m; errBox.style.display = 'block'; }
+      function showErr(m, offerLoginEmail) {
+        if (errBox) {
+          errBox.innerHTML = '❌ ' + esc(m) + (offerLoginEmail ? '<div style="margin-top:8px"><button type="button" class="btn btn--sm btn--primary" id="go-staff-login-btn">🔑 직원 로그인 탭으로 이동</button></div>' : '');
+          errBox.style.display = 'block';
+          var gb = document.getElementById('go-staff-login-btn');
+          if (gb) gb.addEventListener('click', function () { renderStaffLoginGate(offerLoginEmail); });
+        }
         toast(m, true);
       }
       if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
       var fd = new FormData(e.target);
+      var email = String(fd.get('email') || '').trim();
       var name = String(fd.get('name') || '').trim();
       var pos = String(fd.get('position') || '팀원').trim();
       var team = String(fd.get('team') || '').trim();
       var ext = String(fd.get('ext') || '').trim();
       var pin = String(fd.get('pin') || '').trim();
       var pin2 = String(fd.get('pin2') || '').trim();
+      if (!email) { showErr('복지관 이메일을 입력해 주세요.'); return; }
       if (name.length < 2) { showErr('이름을 2자 이상 입력해 주세요.'); return; }
       if ((pos === '팀장' || pos === '팀원') && !team) { showErr('소속 사업팀명을 선택해 주세요.'); return; }
       if (!/^\d{4}$/.test(pin)) { showErr('비밀번호는 숫자 4자리로 입력해 주세요. (0으로 시작 가능)'); return; }
       if (pin !== pin2) { showErr('비밀번호 4자리가 서로 일치하지 않아요.'); return; }
       if (btn) { btn.disabled = true; btn.textContent = '가입 처리 중…'; }
-      call('registerStaff', JSON.stringify({ name: name, team: team, position: pos, ext: ext, pin: pin })).then(function (res) {
-        toast('가입이 완료되었어요!');
-        if (boot && res && res.user && res.dashboard) {
-          boot.user = res.user;
-          boot.pinRequired = false;
-          renderShell(res.dashboard);
-        } else {
-          init();
-        }
+      call('registerStaff', JSON.stringify({ email: email, name: name, team: team, position: pos, ext: ext, pin: pin })).then(function (res) {
+        enterDashboardFromAuth(res, '가입이 완료되었어요!');
       }).catch(function (err) {
         if (btn) { btn.disabled = false; btn.textContent = '간편 가입하고 내 대시보드 시작하기'; }
-        showErr((err && err.message) || String(err));
+        var msg = (err && err.message) || String(err);
+        showErr(msg, msg.indexOf('이미 가입된') >= 0 ? email : '');
       });
     });
-    appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
 
   function renderPinGate() {
     var u = boot.user;
-    var isSetup = !u.hasPin;
+    if (u.hasPin) {
+      renderStaffLoginGate(u.email);
+      return;
+    }
     appEl.innerHTML =
       '<div class="card gate">' +
-      gateTabsHtml('signup') +
-      '<h1>' + (isSetup ? '비밀번호 4자리 설정' : '직원 비밀번호 확인') + '</h1>' +
-      '<p><strong>' + esc(u.name || u.email) + '</strong> (' + esc(u.email) + ')님, ' +
-        (isSetup
-          ? '안전한 이용을 위해 앞으로 사용할 <strong>숫자 4자리 비밀번호</strong>를 설정해 주세요. (첫 번째 숫자가 <code>0</code>이어도 정상 저장됩니다.)'
-          : '가입 시 설정한 <strong>숫자 4자리 비밀번호</strong>를 입력해 주세요.') +
-      '</p>' +
+      gateTabsHtml('login') +
+      '<h1>비밀번호 4자리 최초 설정</h1>' +
+      '<p><strong>' + esc(u.name || u.email) + '</strong> (' + esc(u.email) + ')님, 안전한 이용을 위해 앞으로 사용할 <strong>숫자 4자리 비밀번호</strong>를 설정해 주세요. (첫 번째 숫자가 <code>0</code>이어도 정상 저장됩니다.)</p>' +
       '<form id="pin-gate-form">' +
-        '<div class="field"><label>' + (isSetup ? '새 비밀번호 4자리' : '비밀번호 4자리') + '</label>' +
-          '<input class="input" id="pg-pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="current-password" required placeholder="숫자 4자리 (예: 0123)" autofocus>' +
+        '<div class="field"><label>새 비밀번호 4자리</label>' +
+          '<input class="input" id="pg-pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="숫자 4자리 (예: 0123)" autofocus>' +
         '</div>' +
-        (isSetup
-          ? '<div class="field"><label>비밀번호 4자리 확인</label><input class="input" id="pg-pin2" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="한 번 더 입력"></div>'
-          : '') +
-        '<button type="submit" class="btn btn--primary" style="width:100%">' + (isSetup ? '비밀번호 설정하고 시작하기' : '로그인') + '</button>' +
+        '<div class="field"><label>비밀번호 4자리 확인</label><input class="input" id="pg-pin2" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="한 번 더 입력"></div>' +
+        '<button type="submit" class="btn btn--primary" style="width:100%">비밀번호 설정하고 시작하기</button>' +
       '</form>' +
-      '<p style="margin-top:12px;font-size:13px;color:var(--gray-600)">비밀번호를 잊으셨다면 관장·사무국장(총괄관리자)에게 초기화를 요청해 주세요.</p>' +
       backToMainHtml() +
       '</div>';
 
+    bindGateTabClicks();
     document.getElementById('pin-gate-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var p1 = String(document.getElementById('pg-pin').value || '').trim();
+      var p2 = String(document.getElementById('pg-pin2').value || '').trim();
       if (!/^\d{4}$/.test(p1)) { toast('숫자 4자리를 정확히 입력해 주세요.', true); return; }
-      if (isSetup) {
-        var p2 = String(document.getElementById('pg-pin2').value || '').trim();
-        if (p1 !== p2) { toast('비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
-        call('setMyPin', '', p1).then(function () {
-          toast('비밀번호 4자리를 설정했어요.');
-          boot.user.hasPin = true;
-          boot.pinRequired = false;
-          renderShell();
-        }).catch(function (err) { toast(err.message, true); });
-      } else {
-        var submitBtn = e.target.querySelector('button[type="submit"]');
-        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '로그인 중…'; }
-        call('verifyPin', p1).then(function (res) {
-          boot.pinRequired = false;
-          renderShell(res && res.dashboard);
-        }).catch(function (err) {
-          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '로그인'; }
-          toast(err.message, true);
-          var el = document.getElementById('pg-pin');
-          if (el) { el.value = ''; el.focus(); }
-        });
-      }
+      if (p1 !== p2) { toast('비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
+      call('setMyPin', '', p1).then(function () {
+        return call('loginStaffWithEmailPin', u.email, p1);
+      }).then(function (res) {
+        enterDashboardFromAuth(res, '비밀번호 4자리를 설정했어요.');
+      }).catch(function (err) { toast(err.message, true); });
     });
-    appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
 
   function renderShell(preloadedDash) {
@@ -381,7 +475,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.8</span></div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v3.0</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
@@ -400,9 +494,10 @@
     var lockBtn = document.getElementById('lock-session-btn');
     if (lockBtn) lockBtn.addEventListener('click', function () {
       call('lockSession').then(function () {
+        setAuthToken('');
         toast('로그아웃되었습니다. 메인 페이지로 이동합니다.');
         goMainPage();
-      }).catch(function () { goMainPage(); });
+      }).catch(function () { setAuthToken(''); goMainPage(); });
     });
 
     appEl.querySelectorAll('[data-nav]').forEach(function (btn) {
@@ -1015,7 +1110,7 @@
     var parsedRows = [];
     var currentFileName = '';
     view.innerHTML =
-      '<div class="page-bar"><h1>CSV 자동 일괄 등록 <small style="font-size:13px;color:var(--blue-700);font-weight:600">(v2.8 내장 파서)</small></h1><div class="btn-row">' +
+      '<div class="page-bar"><h1>CSV 자동 일괄 등록 <small style="font-size:13px;color:var(--blue-700);font-weight:600">(v3.0 내장 파서)</small></h1><div class="btn-row">' +
         '<button type="button" class="btn" id="dl-simple-tpl">📥 8개 항목 간편 양식 받기</button>' +
       '</div></div>' +
       '<div class="card">' +
@@ -1080,16 +1175,17 @@
     function parseSmartCsv(text) {
       var matrix = parseCsvMatrix(text);
       var headerIdx = -1;
-      for (var i = 0; i < Math.min(matrix.length, 15); i++) {
+      for (var i = 0; i < Math.min(matrix.length, 25); i++) {
         var row = matrix[i] || [];
-        var joined = row.map(function (c) { return String(c || '').trim(); }).join('|');
-        if (joined.indexOf('프로그램명') >= 0 && (joined.indexOf('생애주기') >= 0 || joined.indexOf('카테고리') >= 0 || joined.indexOf('사업팀명') >= 0)) {
+        var compact = row.map(function (c) { return String(c || '').replace(/\s+/g, ''); }).join('|');
+        if ((compact.indexOf('프로그램명') >= 0 || compact.indexOf('서비스명') >= 0 || compact.indexOf('사업명') >= 0) &&
+            (compact.indexOf('생애주기') >= 0 || compact.indexOf('카테고리') >= 0 || compact.indexOf('사업팀') >= 0 || compact.indexOf('대상') >= 0 || compact.indexOf('내용') >= 0)) {
           headerIdx = i;
           break;
         }
       }
       if (headerIdx < 0) headerIdx = 0;
-      var headers = (matrix[headerIdx] || []).map(function (h) { return String(h || '').trim(); });
+      var headers = (matrix[headerIdx] || []).map(function (h) { return String(h || '').replace(/\s*\r?\n\s*/g, ' ').trim(); });
       var out = [];
       for (var r = headerIdx + 1; r < matrix.length; r++) {
         var cells = matrix[r] || [];
@@ -1171,33 +1267,59 @@
       var runBtn = document.getElementById('csv-run-btn');
       if (dryBtn) dryBtn.disabled = true;
       if (runBtn) runBtn.disabled = true;
-      outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ ' + (dryRun ? '검증 미리보기를' : '스프레드시트에 등록을') + ' 진행하고 있습니다… (' + parsedRows.length + '행)</p>';
-      // google.script.run 한글 키 객체 직렬화 오류를 원천 차단하기 위해 JSON 문자열로 안전하게 전달
-      call('importPrograms', JSON.stringify(parsedRows), mode, dryRun, currentFileName, defStatus)
-        .then(function (r) {
+
+      var CHUNK = 200;
+      var chunks = [];
+      for (var i = 0; i < parsedRows.length; i += CHUNK) {
+        chunks.push(parsedRows.slice(i, i + CHUNK));
+      }
+      var agg = { total: 0, success: 0, dupSkipped: 0, skipped: 0, fail: 0, results: [] };
+      var rowOffset = 0;
+
+      function nextChunk(idx) {
+        if (idx >= chunks.length) {
           if (dryBtn) dryBtn.disabled = false;
           if (runBtn) runBtn.disabled = false;
-          var dupN = r.dupSkipped || 0;
-          toast((dryRun ? '검증 완료: ' : '등록 완료: ') + '신규 ' + r.success + '건 / 중복제외 ' + dupN + '건 / 실패 ' + r.fail + '건');
+          toast((dryRun ? '검증 완료: ' : '등록 완료: ') + '신규 ' + agg.success + '건 / 중복제외 ' + agg.dupSkipped + '건 / 실패 ' + agg.fail + '건');
           outEl.innerHTML =
             '<div class="btn-row" style="justify-content:space-between;margin:10px 0">' +
-              '<p style="margin:0"><strong>총 ' + r.total + '행</strong> · ' + (dryRun ? '신규 등록 예정 ' : '신규 등록 완료 ') + '<strong style="color:var(--success-600)">' + r.success + '건</strong> · 기존 중복 제외 <strong style="color:var(--blue-700)">' + dupN + '건</strong> · 안내/예시 제외 ' + (r.skipped || 0) + '건 · 실패 <strong style="color:var(--danger-600)">' + r.fail + '건</strong></p>' +
+              '<p style="margin:0"><strong>총 ' + agg.total + '행</strong> · ' + (dryRun ? '신규 등록 예정 ' : '신규 등록 완료 ') + '<strong style="color:var(--success-600)">' + agg.success + '건</strong> · 기존 중복 제외 <strong style="color:var(--blue-700)">' + agg.dupSkipped + '건</strong> · 안내/예시 제외 ' + agg.skipped + '건 · 실패 <strong style="color:var(--danger-600)">' + agg.fail + '건</strong></p>' +
               (!dryRun ? '<button type="button" class="btn btn--primary btn--sm" id="csv-go-progs">📋 프로그램 관리에서 바로 보기</button>' : '') +
             '</div>' +
             '<div class="table-wrap"><table><thead><tr><th>행</th><th>결과</th><th>프로그램명</th><th>생애주기</th><th>사업팀</th><th>비고</th></tr></thead><tbody>' +
-            r.results.map(function (x) {
+            agg.results.map(function (x) {
               var icon = x.duplicate ? '🔁' : (x.skipped ? '⏭️' : (x.ok ? '✅' : '❌'));
               return '<tr><td>' + x.rowIndex + '</td><td>' + icon + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.lifecycle || '-') + '</td><td>' + esc(x.team || '-') + '</td><td>' + esc((x.errors || []).join(', ')) + '</td></tr>';
             }).join('') + '</tbody></table></div>';
           var gp = document.getElementById('csv-go-progs');
           if (gp) gp.addEventListener('click', function () { state.page = 'programs'; renderShell(); });
-        }).catch(function (e) {
-          if (dryBtn) dryBtn.disabled = false;
-          if (runBtn) runBtn.disabled = false;
-          var msg = e && e.message ? e.message : String(e);
-          outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ 등록 실패: ' + esc(msg) + '</p>';
-          toast('등록 실패: ' + msg, true);
-        });
+          return;
+        }
+
+        var doneRows = idx * CHUNK;
+        outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ ' + (dryRun ? '검증 미리보기를' : '스프레드시트에 등록을') + ' 진행하고 있습니다… (' + Math.min(doneRows + chunks[idx].length, parsedRows.length) + ' / ' + parsedRows.length + '행)</p>';
+        call('importPrograms', JSON.stringify(chunks[idx]), mode, dryRun, currentFileName, defStatus)
+          .then(function (r) {
+            agg.total += (r.total || 0);
+            agg.success += (r.success || 0);
+            agg.dupSkipped += (r.dupSkipped || 0);
+            agg.skipped += (r.skipped || 0);
+            agg.fail += (r.fail || 0);
+            (r.results || []).forEach(function (item) {
+              item.rowIndex = item.rowIndex + rowOffset;
+              agg.results.push(item);
+            });
+            rowOffset += chunks[idx].length;
+            nextChunk(idx + 1);
+          }).catch(function (e) {
+            if (dryBtn) dryBtn.disabled = false;
+            if (runBtn) runBtn.disabled = false;
+            var msg = e && e.message ? e.message : String(e);
+            outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ 등록 실패: ' + esc(msg) + '</p>';
+            toast('등록 실패: ' + msg, true);
+          });
+      }
+      nextChunk(0);
     }
     function ensureParsedAndRun(dryRun) {
       if (parsedRows.length > 0) {
@@ -1329,11 +1451,20 @@
       if (['STAFF', 'TEAM_ADMIN', 'SUPER_ADMIN'].indexOf(boot.user.role) >= 0) {
         if (boot.pinRequired) renderPinGate();
         else renderShell();
+      } else if (boot.user && boot.user.needEmailInput) {
+        renderStaffLoginGate('');
       } else {
         renderGate();
       }
     }).catch(function (err) {
-      appEl.innerHTML = '<div class="card gate"><h1>접속할 수 없어요</h1><p>' + esc(err.message) + '</p></div>';
+      setAuthToken('');
+      appEl.innerHTML =
+        '<div class="card gate"><h1>연결 확인이 필요해요</h1>' +
+        '<p style="color:#b91c1c;font-weight:600">' + esc(err && err.message ? err.message : String(err)) + '</p>' +
+        '<div class="btn-row"><button type="button" class="btn btn--primary" id="init-retry-btn" style="flex:1">다시 시도</button></div>' +
+        backToMainHtml() + '</div>';
+      var rb = document.getElementById('init-retry-btn');
+      if (rb) rb.addEventListener('click', init);
     });
   }
 

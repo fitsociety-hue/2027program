@@ -3,8 +3,10 @@
  */
 function getSS_() {
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw apiError_('SERVER', '서버 설정이 완료되지 않았습니다.');
-  return SpreadsheetApp.openById(id);
+  if (id) return SpreadsheetApp.openById(id);
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  throw apiError_('SERVER', '서버 설정(SPREADSHEET_ID)이 완료되지 않았습니다.');
 }
 
 function apiError_(code, publicMessage) {

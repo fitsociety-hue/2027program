@@ -187,6 +187,7 @@ function buildPublicPrograms_(ss, settings) {
       if (!lifeArr.length) {
         lifeArr = rawLifeNorm.split(/[|·,\/]/).map(function (s) { return lifeNameToCode[s.trim()] || s.trim(); }).filter(Boolean);
       }
+      if (!lifeArr.length) lifeArr = ['ALL_AGE'];
     }
     var tagArr = String(p.targetTags || '').split(/[|·,\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
 
