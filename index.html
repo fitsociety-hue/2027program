@@ -109,7 +109,7 @@
         <div class="glass glass--grain hero__box">
           <span class="hero__eyebrow">2027 강동어울림복지관</span>
           <h1 id="hero-title" class="hero__title">나에게 맞는 프로그램,<br>쉽게 찾고 바로 문의하세요</h1>
-          <p class="hero__desc">카테고리·대상·나이·사업팀별로 2027년 복지관 프로그램을 한눈에 보고 온라인으로 참여 희망을 남기실 수 있어요.</p>
+          <p class="hero__desc">카테고리·사업팀별로 2027년 복지관 프로그램을 한눈에 보고 바로 문의하실 수 있어요.</p>
           <form id="hero-search-form" class="search-bar" role="search" aria-label="프로그램 검색">
             <label for="hero-search-input" class="sr-only">프로그램 이름이나 내용 검색</label>
             <input id="hero-search-input" class="search-bar__input" type="search" placeholder="예: 미술, 어르신, 직업, ㅁㅅ(초성)" autocomplete="off">
@@ -180,31 +180,6 @@
           </div>
         </div>
         <ul id="open-programs" class="hscroll" aria-live="polite"></ul>
-      </div>
-    </section>
-
-    <!-- 대상별 · 나이로 찾기 -->
-    <section class="section" aria-labelledby="finder-heading">
-      <div class="container">
-        <h2 id="finder-heading" class="sr-only">대상별 및 나이로 프로그램 찾기</h2>
-        <div class="finder-grid">
-          <div class="finder-card">
-            <h3>대상별로 찾기</h3>
-            <p class="muted">해당하는 대상을 누르면 관련 프로그램만 모아 보여드려요.</p>
-            <ul id="target-chips" class="chip-list"></ul>
-          </div>
-          <div class="finder-card">
-            <h3>나이로 찾기</h3>
-            <p class="muted">만 나이를 입력하거나 연령대를 선택해 보세요.</p>
-            <form id="age-search-form" class="age-form">
-              <label for="age-search-input" class="sr-only">만 나이 숫자 입력</label>
-              <input id="age-search-input" class="input age-form__input" type="text" inputmode="numeric" maxlength="3" placeholder="예: 9">
-              <span>세</span>
-              <button type="submit" class="btn btn--secondary btn--sm">이 나이로 찾기</button>
-            </form>
-            <ul id="age-chips" class="chip-list"></ul>
-          </div>
-        </div>
       </div>
     </section>
 

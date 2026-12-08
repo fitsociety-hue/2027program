@@ -3,6 +3,7 @@
  * RFC 4180 호환 내장 CSV 파서(외부 CDN 불필요, CSP 준수) + CP949/UTF-8 자동 판별
  */
 import { CONFIG } from '../config.js';
+import { resolveCategoryCodes } from '../api.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import { showToast } from '../components/toast.js';
 import { escapeHtml } from '../utils/korean.js';
@@ -80,16 +81,7 @@ function parseCsvMatrix(text) {
 }
 
 function parseLifecycles(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return ['ALL_AGE'];
-  const normalized = s.replace(/[•·]/g, '·');
-  if (LIFE_MAP[normalized]) return [LIFE_MAP[normalized]];
-  const out = [];
-  for (const part of normalized.split(/[|·,\/\s]+/).filter(Boolean)) {
-    const code = LIFE_MAP[part.trim()];
-    if (code && !out.includes(code)) out.push(code);
-  }
-  return out.length ? out : ['ALL_AGE'];
+  return resolveCategoryCodes(raw);
 }
 
 function extractAges(target) {

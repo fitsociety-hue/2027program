@@ -8,12 +8,40 @@ const KEY_PROGRAMS = 'awl.programs.v1';
 const KEY_META = 'awl.meta.v1';
 const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
 
+/** 모든 중점/구분자(• · ㆍ ・ ∙ 등)를 인식해 5개 표준 카테고리로 정확히 분류 */
+export function resolveCategoryCodes(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return ['ALL_AGE'];
+  const norm = s.replace(/[•·ㆍ・∙‧]/g, '·').replace(/\s+/g, '');
+  const exact = {
+    'INFANT_CHILD': 'INFANT_CHILD', '영유아·아동': 'INFANT_CHILD', '영유아아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD', 'INFANT': 'INFANT_CHILD', 'CHILD': 'INFANT_CHILD',
+    'YOUTH_ADULT': 'YOUTH_ADULT', '청·장년': 'YOUTH_ADULT', '청장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT', 'YOUTH': 'YOUTH_ADULT', 'YOUNG_ADULT': 'YOUTH_ADULT',
+    'MIDDLE_SENIOR': 'MIDDLE_SENIOR', '중·고령': 'MIDDLE_SENIOR', '중고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR', 'MIDDLE': 'MIDDLE_SENIOR', 'SENIOR': 'MIDDLE_SENIOR',
+    'ALL_AGE': 'ALL_AGE', '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족·전생애': 'ALL_AGE', '가족': 'ALL_AGE', '전체': 'ALL_AGE', 'FAMILY': 'ALL_AGE',
+    'COMMUNITY': 'COMMUNITY', '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY',
+  };
+  if (exact[norm]) return [exact[norm]];
+
+  const out = [];
+  if (/지역사회|지역주민|지역/.test(norm)) out.push('COMMUNITY');
+  if (/영유아|아동|초등|유아/.test(norm)) out.push('INFANT_CHILD');
+  if (/청·?장년|청소년|청년|성인/.test(norm) && !/중장년/.test(norm)) out.push('YOUTH_ADULT');
+  if (/중·?고령|중장년|고령|어르신|노인/.test(norm)) out.push('MIDDLE_SENIOR');
+  if (/전연령|전생애|가족|전체/.test(norm)) out.push('ALL_AGE');
+  return out.length ? out : ['ALL_AGE'];
+}
+
 function normalizeLocalRecruitState(p) {
   const mode = p.recruitMode || 'UPCOMING';
-  if (mode === 'OPEN') return { ...p, recruitMode: 'OPEN', displayStatus: 'OPEN', canApply: true, applyBlockedReason: '' };
-  if (mode === 'ALWAYS') return { ...p, recruitMode: 'ALWAYS', displayStatus: 'ALWAYS', canApply: true, applyBlockedReason: '' };
-  if (mode === 'CLOSED') return { ...p, recruitMode: 'CLOSED', displayStatus: 'CLOSED', canApply: false, applyBlockedReason: '모집이 완료되었어요' };
-  return { ...p, recruitMode: 'UPCOMING', displayStatus: 'UPCOMING', canApply: false, applyBlockedReason: '모집 예정이에요' };
+  // 기존 저장 항목도 lifecycleRaw가 있으면 5개 카테고리로 정확히 재분류
+  const fixedLife = p.lifecycleRaw
+    ? resolveCategoryCodes(p.lifecycleRaw)
+    : (Array.isArray(p.lifecycle) && p.lifecycle.length ? p.lifecycle : ['ALL_AGE']);
+  const base = { ...p, lifecycle: fixedLife };
+  if (mode === 'OPEN') return { ...base, recruitMode: 'OPEN', displayStatus: 'OPEN', canApply: true, applyBlockedReason: '' };
+  if (mode === 'ALWAYS') return { ...base, recruitMode: 'ALWAYS', displayStatus: 'ALWAYS', canApply: true, applyBlockedReason: '' };
+  if (mode === 'CLOSED') return { ...base, recruitMode: 'CLOSED', displayStatus: 'CLOSED', canApply: false, applyBlockedReason: '모집이 완료되었어요' };
+  return { ...base, recruitMode: 'UPCOMING', displayStatus: 'UPCOMING', canApply: false, applyBlockedReason: '모집 예정이에요' };
 }
 
 function readLocalAdminPrograms() {

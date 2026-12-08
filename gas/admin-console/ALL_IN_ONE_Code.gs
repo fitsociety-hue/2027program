@@ -1188,22 +1188,23 @@ var STATUS_LABEL_TO_CODE_ = {
   'DRAFT': 'DRAFT', 'PUBLISHED': 'PUBLISHED', 'ON_HOLD': 'ON_HOLD', 'CLOSED': 'CLOSED',
 };
 
-/** 생애주기/카테고리 한글/복수 표기 → 표준 코드 배열 */
+/** 생애주기/카테고리 한글/복수 표기 → 표준 코드 배열 (• · ㆍ ・ ∙ 등 모든 중점 지원) */
 function parseLifecyclesCsv_(raw, lifeMap) {
-  var s = String(raw || '').trim().replace(/[•·]/g, '·');
+  var s = String(raw || '').trim().replace(/[•·ㆍ・∙‧]/g, '·');
   if (!s) return [];
-  if (lifeMap[s]) return [lifeMap[s]];
-  if (/^(지역사회|지역\s*사회|지역주민)$/.test(s)) return ['COMMUNITY'];
-  if (/^(전\s*연령|전\s*생애|전체|모두|공통|누구나)$/.test(s)) return ['ALL_AGE'];
-  if (/^(영유아·아동|영유아|아동)$/.test(s)) return ['INFANT_CHILD'];
-  if (/^(청·장년|청소년|청년|장년|성인)$/.test(s)) return ['YOUTH_ADULT'];
-  if (/^(중·고령|중장년|어르신|고령|노인)$/.test(s)) return ['MIDDLE_SENIOR'];
+  var compact = s.replace(/\s+/g, '');
+  if (lifeMap[compact]) return [lifeMap[compact]];
+  var out = [];
+  if (/지역사회|지역주민|지역/.test(compact)) out.push('COMMUNITY');
+  if (/영유아|아동|초등|유아/.test(compact)) out.push('INFANT_CHILD');
+  if (/청·?장년|청소년|청년|성인/.test(compact) && !/중장년/.test(compact)) out.push('YOUTH_ADULT');
+  if (/중·?고령|중장년|고령|어르신|노인/.test(compact)) out.push('MIDDLE_SENIOR');
+  if (/전연령|전생애|가족|전체/.test(compact)) out.push('ALL_AGE');
+  if (out.length) return out;
 
   var parts = s.split(/[|·,\/\s]+/).filter(Boolean);
-  var out = [];
   for (var i = 0; i < parts.length; i++) {
-    var p = parts[i].trim();
-    var code = lifeMap[p];
+    var code = lifeMap[parts[i].trim()];
     if (code && out.indexOf(code) < 0) out.push(code);
   }
   return out;

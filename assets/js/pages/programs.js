@@ -45,24 +45,6 @@ function renderFilterGroups(container, state, prefix) {
     </div>
 
     <div class="filter-group">
-      <div class="filter-group__title">대상유형</div>
-      <div class="chip-list">${renderChoiceChips(meta.targets || [], state.target, `${prefix}-target`)}</div>
-    </div>
-
-    <div class="filter-group">
-      <div class="filter-group__title">연령대</div>
-      <div class="chip-list">${renderChoiceChips(meta.ageGroups || [], state.age, `${prefix}-age`)}</div>
-      <div class="age-form mt-2">
-        <label for="${prefix}-age-num" class="sr-only">만 나이 직접 입력</label>
-        <input id="${prefix}-age-num" type="text" inputmode="numeric" maxlength="3"
-               class="input age-form__input" placeholder="만 나이"
-               value="${/^\d+$/.test(state.age) ? escapeHtml(state.age) : ''}"
-               data-${prefix}-age-input>
-        <span class="muted">세</span>
-      </div>
-    </div>
-
-    <div class="filter-group">
       <div class="filter-group__title">사업팀</div>
       <div class="chip-list">${renderChoiceChips((meta.teams || []).map(t => ({ ...t, code: t.name })), selectedTeamName, `${prefix}-team`)}</div>
     </div>

@@ -369,22 +369,26 @@ function buildPublicPrograms_(ss, settings) {
     var teamName = teamById[rawTeam] || rawTeam;
 
     var lifeNameToCode = {
-      '영유아·아동': 'INFANT_CHILD', '영유아•아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD',
-      '청·장년': 'YOUTH_ADULT', '청•장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT',
-      '중·고령': 'MIDDLE_SENIOR', '중•고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR',
-      '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족': 'ALL_AGE', '가족·전생애': 'ALL_AGE',
-      '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY'
+      'INFANT_CHILD': 'INFANT_CHILD', '영유아·아동': 'INFANT_CHILD', '영유아아동': 'INFANT_CHILD', '영유아': 'INFANT_CHILD', '아동': 'INFANT_CHILD',
+      'YOUTH_ADULT': 'YOUTH_ADULT', '청·장년': 'YOUTH_ADULT', '청장년': 'YOUTH_ADULT', '청소년': 'YOUTH_ADULT', '청년': 'YOUTH_ADULT', '장년': 'YOUTH_ADULT', '성인': 'YOUTH_ADULT',
+      'MIDDLE_SENIOR': 'MIDDLE_SENIOR', '중·고령': 'MIDDLE_SENIOR', '중고령': 'MIDDLE_SENIOR', '중장년': 'MIDDLE_SENIOR', '어르신': 'MIDDLE_SENIOR', '고령': 'MIDDLE_SENIOR', '노인': 'MIDDLE_SENIOR',
+      'ALL_AGE': 'ALL_AGE', '전연령': 'ALL_AGE', '전생애': 'ALL_AGE', '가족': 'ALL_AGE', '가족·전생애': 'ALL_AGE', '전체': 'ALL_AGE',
+      'COMMUNITY': 'COMMUNITY', '지역사회': 'COMMUNITY', '지역주민': 'COMMUNITY'
     };
-    var rawLifeNorm = String(p.lifecycle || '').trim().replace(/[•·]/g, '·');
-    var lifeArr = lifeNameToCode[rawLifeNorm]
-      ? [lifeNameToCode[rawLifeNorm]]
-      : rawLifeNorm
-          .split(/[|·,\/]/)
-          .map(function (s) {
-            var t = s.trim();
-            return lifeNameToCode[t] || t;
-          })
-          .filter(Boolean);
+    var rawLifeNorm = String(p.lifecycle || '').trim().replace(/[•·ㆍ・∙‧]/g, '·').replace(/\s+/g, '');
+    var lifeArr = [];
+    if (lifeNameToCode[rawLifeNorm]) {
+      lifeArr = [lifeNameToCode[rawLifeNorm]];
+    } else {
+      if (/지역사회|지역주민|지역/.test(rawLifeNorm)) lifeArr.push('COMMUNITY');
+      if (/영유아|아동|초등|유아/.test(rawLifeNorm)) lifeArr.push('INFANT_CHILD');
+      if (/청·?장년|청소년|청년|성인/.test(rawLifeNorm) && !/중장년/.test(rawLifeNorm)) lifeArr.push('YOUTH_ADULT');
+      if (/중·?고령|중장년|고령|어르신|노인/.test(rawLifeNorm)) lifeArr.push('MIDDLE_SENIOR');
+      if (/전연령|전생애|가족|전체/.test(rawLifeNorm)) lifeArr.push('ALL_AGE');
+      if (!lifeArr.length) {
+        lifeArr = rawLifeNorm.split(/[|·,\/]/).map(function (s) { return lifeNameToCode[s.trim()] || s.trim(); }).filter(Boolean);
+      }
+    }
     var tagArr = String(p.targetTags || '').split(/[|·,\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
 
     var pStart = fmtDateVal_(p.periodStart);
