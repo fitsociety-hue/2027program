@@ -1842,6 +1842,21 @@ function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
+/** 외부(GitHub Pages console.html) CORS-free text/plain JSON POST 엔드포인트 */
+function doPost(e) {
+  var raw = (e && e.postData && e.postData.contents) || '{}';
+  var req;
+  try {
+    req = JSON.parse(raw);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: '요청 JSON 형식이 올바르지 않습니다.' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  var outJson = apiDispatch(req.token || '', req.fn || '', JSON.stringify(req.args || []));
+  return ContentService.createTextOutput(outJson)
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 /**
  * 통합 JSON 문자열 RPC 게이트웨이
  * - 서명 토큰(CURRENT_TOKEN_) 자동 주입으로 다중 계정·모바일·'모든 사용자' 배포 환경에서도 세션 100% 유지

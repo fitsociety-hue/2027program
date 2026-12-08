@@ -66,14 +66,52 @@ function readLocalAdminPrograms() {
   }
 }
 
+const KEY_LOCAL_DELETED = 'awl.local.deleted.v1';
+
+function readLocalDeletedSet() {
+  try {
+    const raw = localStorage.getItem(KEY_LOCAL_DELETED);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function normMatchKey(p) {
+  const n = String(p.name || '').replace(/\s+/g, '').toLowerCase();
+  const t = String(p.teamName || p.team || '').replace(/\s+/g, '').toLowerCase();
+  return `${n}||${t}`;
+}
+
 function mergeWithLocal(serverList) {
   const local = readLocalAdminPrograms();
-  if (!local.length) return serverList;
-  const out = [...serverList];
+  const deleted = readLocalDeletedSet();
+  if (!local.length && !deleted.size) return serverList;
+
+  const localById = new Map();
+  const localByKey = new Map();
   for (const item of local) {
-    if (!out.some(p => p.id === item.id || (p.name === item.name && p.teamName === item.teamName))) {
-      out.push(item);
+    if (item.id) localById.set(item.id, item);
+    localByKey.set(normMatchKey(item), item);
+  }
+
+  const usedLocalIds = new Set();
+  const out = [];
+  for (const sp of serverList) {
+    if (deleted.has(sp.id) || deleted.has(normMatchKey(sp))) continue;
+    const override = localById.get(sp.id) || localByKey.get(normMatchKey(sp));
+    if (override) {
+      usedLocalIds.add(override.id);
+      out.push({ ...sp, ...override, id: sp.id });
+    } else {
+      out.push(sp);
     }
+  }
+  for (const item of local) {
+    if (usedLocalIds.has(item.id)) continue;
+    if (deleted.has(item.id) || deleted.has(normMatchKey(item))) continue;
+    out.push(item);
   }
   return out;
 }
@@ -238,6 +276,9 @@ export async function getProgramById(id, { onUpdate } = {}) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw Object.assign(new Error('프로그램 정보가 없어요.'), { code: 'NOT_FOUND' });
 
+  if (readLocalDeletedSet().has(cleanId)) {
+    throw Object.assign(new Error('삭제된 프로그램이에요.'), { code: 'NOT_FOUND' });
+  }
   const localHit = readLocalAdminPrograms().find(p => p.id === cleanId);
   if (localHit) return localHit;
 

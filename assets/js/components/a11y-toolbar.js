@@ -170,12 +170,9 @@ export function applyOrgChrome(meta) {
   });
 
   document.querySelectorAll('#staff-login-link, [data-staff-login]').forEach(el => {
-    if (CONFIG.ADMIN_URL) {
-      el.href = CONFIG.ADMIN_URL;
-      el.hidden = false;
-    } else {
-      el.hidden = true;
-    }
+    el.href = 'console.html';
+    el.removeAttribute('target');
+    el.hidden = false;
   });
 }
 
