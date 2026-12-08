@@ -7,6 +7,18 @@ import { CONFIG } from './config.js';
 const KEY_PROGRAMS = 'awl.programs.v1';
 const KEY_META = 'awl.meta.v1';
 const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
+const KEY_RESET_VER = 'awl.reset.ver';
+const CURRENT_RESET_VER = '2027-clear-20261208-1';
+
+// 기존 웹페이지(브라우저)에 업로드되어 있던 로컬 프로그램·캐시를 1회 자동 전체 초기화
+try {
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY_RESET_VER) !== CURRENT_RESET_VER) {
+    localStorage.removeItem(KEY_LOCAL_PROGRAMS);
+    localStorage.removeItem(KEY_PROGRAMS);
+    localStorage.removeItem(KEY_META);
+    localStorage.setItem(KEY_RESET_VER, CURRENT_RESET_VER);
+  }
+} catch { /* ignore */ }
 
 /** 모든 중점/구분자(• · ㆍ ・ ∙ 등)를 인식해 5개 표준 카테고리로 정확히 분류 */
 export function resolveCategoryCodes(raw) {
