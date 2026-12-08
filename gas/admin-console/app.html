@@ -691,12 +691,12 @@
       '<div class="grid-2">' +
         '<div class="field"><label>프로그램명 *</label><input class="input" name="name" maxlength="40" required value="' + esc(p.name) + '"></div>' +
         '<div class="field"><label>모집 상태 *</label><select class="select" name="recruitMode"><option value="UPCOMING"' + (rm === 'UPCOMING' ? ' selected' : '') + '>모집예정</option><option value="OPEN"' + (rm === 'OPEN' ? ' selected' : '') + '>모집중</option><option value="ALWAYS"' + (rm === 'ALWAYS' ? ' selected' : '') + '>상시모집</option><option value="CLOSED"' + (rm === 'CLOSED' ? ' selected' : '') + '>모집완료</option></select></div>' +
-        '<div class="field"><label>카테고리 *</label><input class="input" name="lifecycle" required placeholder="예: 영유아·아동, 청·장년, 중·고령, 전연령, 지역사회" value="' + esc(p.lifecycle) + '"></div>' +
+        '<div class="field"><label>카테고리 *</label><input class="input" name="lifecycle" list="gas-life-opts" required placeholder="예: 영유아·아동, 청·장년, 중·고령, 전연령, 지역사회" value="' + esc(formatLifeLabel(p.lifecycle) === '-' ? '' : formatLifeLabel(p.lifecycle)) + '"><datalist id="gas-life-opts"><option value="영유아·아동"></option><option value="청·장년"></option><option value="중·고령"></option><option value="전연령"></option><option value="지역사회"></option></datalist></div>' +
         '<div class="field"><label>사업팀 *</label><select class="select" name="team">' + teamOpts + '</select></div>' +
         '<div class="field"><label>대상 *</label><input class="input" name="target" required placeholder="예: 만 7~12세 발달장애 아동" value="' + esc(p.target) + '"></div>' +
         '<div class="field"><label>대상유형 코드 (복수 |)</label><input class="input" name="targetTags" placeholder="예: DD|FAMILY" value="' + esc(p.targetTags) + '"></div>' +
         '<div class="field"><label>최소연령 / 최대연령</label><div class="grid-2"><input class="input" name="ageMin" type="number" placeholder="최소" value="' + esc(p.ageMin) + '"><input class="input" name="ageMax" type="number" placeholder="최대" value="' + esc(p.ageMax) + '"></div></div>' +
-        '<div class="field"><label>정원 (0=제한없음)</label><input class="input" name="capacity" type="number" value="' + esc(p.capacity || 0) + '"></div>' +
+        '<div class="field"><label>정원 (0 또는 - = 제한없음)</label><input class="input" name="capacity" type="text" placeholder="예: 24, 그룹당 3명, -" value="' + esc(p.capacity === 0 || p.capacity == null ? '' : p.capacity) + '"></div>' +
         '<div class="field"><label>기간 시작 *</label><input class="input" name="periodStart" type="date" value="' + esc(p.periodStart) + '"></div>' +
         '<div class="field"><label>기간 종료 *</label><input class="input" name="periodEnd" type="date" value="' + esc(p.periodEnd) + '"></div>' +
         '<div class="field"><label>모집 시작 (비우면 상시)</label><input class="input" name="recruitStart" type="date" value="' + esc(p.recruitStart) + '"></div>' +

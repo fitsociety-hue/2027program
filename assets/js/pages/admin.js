@@ -158,6 +158,12 @@ function normalizeToPublicProgram(rawObj, seqNum) {
   const contact = parseContact(rawObj['문의'] || rawObj.contact || rawObj['문의전화'] || '');
   const { ageMin, ageMax } = extractAges(target);
 
+  const rawRm = String(rawObj.recruitMode || rawObj['모집상태'] || 'UPCOMING').trim().toUpperCase();
+  const rmMap = { '모집예정': 'UPCOMING', '모집중': 'OPEN', '상시모집': 'ALWAYS', '모집완료': 'CLOSED' };
+  const recruitMode = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].includes(rawRm) ? rawRm : (rmMap[rawRm] || 'UPCOMING');
+  const canApply = recruitMode === 'OPEN' || recruitMode === 'ALWAYS';
+  const applyBlockedReason = recruitMode === 'UPCOMING' ? '모집 예정이에요' : (recruitMode === 'CLOSED' ? '모집이 완료되었어요' : '');
+
   return {
     id: `L27-${String(seqNum).padStart(4, '0')}`,
     lifecycle: parseLifecycles(rawLife),
@@ -188,11 +194,11 @@ function normalizeToPublicProgram(rawObj, seqNum) {
     imageKey: '',
     featured: false,
     sortOrder: seqNum,
-    recruitMode: 'UPCOMING',
-    displayStatus: 'UPCOMING',
+    recruitMode,
+    displayStatus: recruitMode,
     dday: null,
-    canApply: false,
-    applyBlockedReason: '모집 예정이에요',
+    canApply,
+    applyBlockedReason,
   };
 }
 
@@ -216,28 +222,115 @@ function upsertLocalList(newItems) {
   return { added, updated, total: existing.length };
 }
 
+const LIFE_LABEL_BY_CODE = {
+  INFANT_CHILD: '영유아·아동',
+  YOUTH_ADULT: '청·장년',
+  MIDDLE_SENIOR: '중·고령',
+  ALL_AGE: '전연령',
+  COMMUNITY: '지역사회',
+};
+
+function displayLifeLabel(p) {
+  const codes = Array.isArray(p.lifecycle) && p.lifecycle.length ? p.lifecycle : resolveCategoryCodes(p.lifecycleRaw || '');
+  return codes.map(c => LIFE_LABEL_BY_CODE[c] || c).join('·') || p.lifecycleRaw || '전연령';
+}
+
+function updateLocalBulkBar() {
+  const wrap = document.getElementById('local-list-wrap');
+  const bar = document.getElementById('local-bulk-bar');
+  const cnt = document.getElementById('local-bulk-cnt');
+  if (!wrap || !bar) return;
+  const checked = wrap.querySelectorAll('input[data-local-chk]:checked').length;
+  bar.style.display = checked > 0 ? 'flex' : 'none';
+  if (cnt) cnt.textContent = `${checked}개 선택됨`;
+}
+
+function openEditDialog(prog) {
+  const dlg = document.getElementById('edit-program-dialog');
+  if (!dlg || !prog) return;
+  document.getElementById('ef-id').value = prog.id || '';
+  const primaryCode = (Array.isArray(prog.lifecycle) && prog.lifecycle[0]) || resolveCategoryCodes(prog.lifecycleRaw || '')[0] || 'ALL_AGE';
+  document.getElementById('ef-lifecycle').value = LIFE_LABEL_BY_CODE[primaryCode] || '전연령';
+  document.getElementById('ef-recruitMode').value = prog.recruitMode || prog.displayStatus || 'UPCOMING';
+  document.getElementById('ef-name').value = prog.name || '';
+  document.getElementById('ef-content').value = prog.content || '';
+  document.getElementById('ef-easyText').value = prog.easyText || '';
+  document.getElementById('ef-target').value = prog.target || '';
+  document.getElementById('ef-capacity').value = (prog.capacity === 0 || prog.capacity == null) ? '' : String(prog.capacity);
+  document.getElementById('ef-period').value = prog.schedule || prog.periodText || '';
+  const teamSel = document.getElementById('ef-team');
+  if (teamSel) {
+    const tn = prog.teamName || '';
+    if (tn && !Array.from(teamSel.options).some(o => o.value === tn)) {
+      const opt = document.createElement('option');
+      opt.value = tn;
+      opt.textContent = tn;
+      teamSel.appendChild(opt);
+    }
+    teamSel.value = tn || '건강문화팀';
+  }
+  document.getElementById('ef-contact').value = [prog.managerName, prog.contactPhone].filter(Boolean).join(' ') || CONFIG.ORG_PHONE;
+  document.getElementById('edit-dialog-title').textContent = `프로그램 수정 · 보완 (${prog.name || prog.id})`;
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+
 function renderLocalList() {
-  const list = loadLocalPrograms();
+  const allList = loadLocalPrograms();
   const cntEl = document.getElementById('local-count');
   const wrap = document.getElementById('local-list-wrap');
-  if (cntEl) cntEl.textContent = String(list.length);
+  if (cntEl) cntEl.textContent = String(allList.length);
   if (!wrap) return;
 
-  if (!list.length) {
+  if (!allList.length) {
     wrap.innerHTML = '<p class="muted">아직 등록된 프로그램이 없어요. 위 탭에서 CSV 파일을 올리거나 직접 입력해 보세요.</p>';
+    updateLocalBulkBar();
+    return;
+  }
+
+  const q = String(document.getElementById('local-search')?.value || '').trim().toLowerCase();
+  const teamF = String(document.getElementById('local-filter-team')?.value || '').trim();
+  const rmF = String(document.getElementById('local-filter-rm')?.value || '').trim();
+
+  const list = allList.filter(p => {
+    const rm = p.recruitMode || p.displayStatus || 'UPCOMING';
+    if (teamF && p.teamName !== teamF) return false;
+    if (rmF && rm !== rmF) return false;
+    if (q) {
+      const hay = `${p.name || ''} ${p.target || ''} ${p.teamName || ''} ${p.contactPhone || ''} ${displayLifeLabel(p)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!list.length) {
+    wrap.innerHTML = '<p class="muted">검색·필터 조건에 맞는 프로그램이 없어요.</p>';
+    updateLocalBulkBar();
     return;
   }
 
   wrap.innerHTML = `
     <table class="doc-table">
       <thead>
-        <tr><th>모집상태</th><th>카테고리</th><th>프로그램명</th><th>대상</th><th>정원</th><th>기간</th><th>사업팀명</th><th>문의</th><th>관리</th></tr>
+        <tr>
+          <th style="width:32px"><input type="checkbox" id="local-chk-all" aria-label="전체 선택"></th>
+          <th>모집상태</th>
+          <th>카테고리</th>
+          <th>프로그램명</th>
+          <th>대상</th>
+          <th>정원</th>
+          <th>기간</th>
+          <th>사업팀명</th>
+          <th>문의</th>
+          <th style="min-width:116px">관리</th>
+        </tr>
       </thead>
       <tbody>
         ${list.map(p => {
-          const rm = p.recruitMode || 'UPCOMING';
+          const rm = p.recruitMode || p.displayStatus || 'UPCOMING';
           return `
           <tr>
+            <td><input type="checkbox" data-local-chk="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.name)} 선택"></td>
             <td>
               <select class="select" data-local-rm="${escapeHtml(p.id)}" style="min-height:32px;padding:4px 28px 4px 8px;font-size:13px;min-width:104px">
                 <option value="UPCOMING"${rm === 'UPCOMING' ? ' selected' : ''}>모집예정</option>
@@ -246,19 +339,33 @@ function renderLocalList() {
                 <option value="CLOSED"${rm === 'CLOSED' ? ' selected' : ''}>모집완료</option>
               </select>
             </td>
-            <td>${escapeHtml(p.lifecycleRaw || p.lifecycle.join('·'))}</td>
+            <td>${escapeHtml(displayLifeLabel(p))}</td>
             <td><strong><a href="program.html?id=${encodeURIComponent(p.id)}">${escapeHtml(p.name)}</a></strong></td>
             <td>${escapeHtml(p.target || '-')}</td>
             <td>${escapeHtml(p.capacity === 0 ? '제한 없음' : String(p.capacity))}</td>
             <td>${escapeHtml(p.schedule || p.periodText || '상시')}</td>
             <td>${escapeHtml(p.teamName)}</td>
             <td>${escapeHtml(p.contactPhone)}</td>
-            <td><button type="button" class="btn btn--ghost btn--sm" data-del-id="${escapeHtml(p.id)}">삭제</button></td>
+            <td style="white-space:nowrap">
+              <button type="button" class="btn btn--secondary btn--sm" data-edit-id="${escapeHtml(p.id)}" style="min-height:30px;padding:0 10px;font-size:13px">수정</button>
+              <button type="button" class="btn btn--ghost btn--sm" data-del-id="${escapeHtml(p.id)}" style="min-height:30px;padding:0 10px;font-size:13px;color:var(--red-700)">삭제</button>
+            </td>
           </tr>`;
         }).join('')}
       </tbody>
     </table>
   `;
+
+  const chkAll = document.getElementById('local-chk-all');
+  if (chkAll) {
+    chkAll.addEventListener('change', () => {
+      wrap.querySelectorAll('input[data-local-chk]').forEach(c => { c.checked = chkAll.checked; });
+      updateLocalBulkBar();
+    });
+  }
+  wrap.querySelectorAll('input[data-local-chk]').forEach(c => {
+    c.addEventListener('change', updateLocalBulkBar);
+  });
 
   wrap.querySelectorAll('[data-local-rm]').forEach(sel => {
     sel.addEventListener('change', () => {
@@ -275,14 +382,23 @@ function renderLocalList() {
     });
   });
 
+  wrap.querySelectorAll('[data-edit-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hit = loadLocalPrograms().find(x => x.id === btn.dataset.editId);
+      if (hit) openEditDialog(hit);
+    });
+  });
+
   wrap.querySelectorAll('[data-del-id]').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (!confirm('이 프로그램을 삭제할까요?')) return;
       const next = loadLocalPrograms().filter(x => x.id !== btn.dataset.delId);
       saveLocalPrograms(next);
       renderLocalList();
       showToast('프로그램을 삭제했어요.');
     });
   });
+  updateLocalBulkBar();
 }
 
 function bindTabs() {
@@ -425,6 +541,58 @@ function bindListTools() {
     a.download = '강동어울림_2027_프로그램목록.csv';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  document.getElementById('local-search')?.addEventListener('input', renderLocalList);
+  document.getElementById('local-filter-team')?.addEventListener('change', renderLocalList);
+  document.getElementById('local-filter-rm')?.addEventListener('change', renderLocalList);
+
+  document.getElementById('local-bulk-apply')?.addEventListener('click', () => {
+    const wrap = document.getElementById('local-list-wrap');
+    const ids = new Set(Array.from(wrap.querySelectorAll('input[data-local-chk]:checked')).map(c => c.dataset.localChk));
+    if (!ids.size) return;
+    const mode = document.getElementById('local-bulk-rm').value;
+    const canApply = mode === 'OPEN' || mode === 'ALWAYS';
+    const reason = mode === 'UPCOMING' ? '모집 예정이에요' : (mode === 'CLOSED' ? '모집이 완료되었어요' : '');
+    const next = loadLocalPrograms().map(x => ids.has(x.id)
+      ? { ...x, recruitMode: mode, displayStatus: mode, canApply, applyBlockedReason: reason }
+      : x);
+    saveLocalPrograms(next);
+    renderLocalList();
+    showToast(`${ids.size}개 프로그램 모집 상태를 일괄 변경했어요.`, 'success');
+  });
+
+  document.getElementById('local-bulk-delete')?.addEventListener('click', () => {
+    const wrap = document.getElementById('local-list-wrap');
+    const ids = new Set(Array.from(wrap.querySelectorAll('input[data-local-chk]:checked')).map(c => c.dataset.localChk));
+    if (!ids.size) return;
+    if (!confirm(`선택한 ${ids.size}개 프로그램을 삭제할까요?`)) return;
+    const next = loadLocalPrograms().filter(x => !ids.has(x.id));
+    saveLocalPrograms(next);
+    renderLocalList();
+    showToast(`${ids.size}개 프로그램을 삭제했어요.`);
+  });
+
+  const dlg = document.getElementById('edit-program-dialog');
+  const closeDlg = () => { if (dlg) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); } };
+  document.getElementById('edit-dialog-close')?.addEventListener('click', closeDlg);
+  document.getElementById('edit-dialog-cancel')?.addEventListener('click', closeDlg);
+  document.getElementById('edit-program-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const obj = {};
+    fd.forEach((v, k) => { obj[k] = String(v); });
+    const targetId = obj.id;
+    const list = loadLocalPrograms();
+    const idx = list.findIndex(x => x.id === targetId);
+    if (idx >= 0) {
+      const updated = normalizeToPublicProgram(obj, idx + 1);
+      list[idx] = { ...updated, id: targetId, sortOrder: list[idx].sortOrder || (idx + 1) };
+      saveLocalPrograms(list);
+      renderLocalList();
+      closeDlg();
+      showToast(`‘${updated.name}’ 프로그램 수정 내용을 저장했어요.`, 'success');
+    }
   });
 
   document.getElementById('btn-clear-local').addEventListener('click', () => {

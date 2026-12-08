@@ -24,6 +24,12 @@ let draftFilters = { ...filters };
 let sheetCtrl = null;
 let debounceTimer = null;
 
+const STATUS_OPTIONS = [
+  { code: 'OPEN', label: '모집중' },
+  { code: 'UPCOMING', label: '모집예정' },
+  { code: 'ALWAYS', label: '상시모집' },
+];
+
 function renderFilterGroups(container, state, prefix) {
   if (!container || !meta) return;
   const teamHit = (meta.teams || []).find(t => t.id === state.team || t.name === state.team);
@@ -31,12 +37,7 @@ function renderFilterGroups(container, state, prefix) {
   container.innerHTML = `
     <div class="filter-group">
       <div class="filter-group__title">모집 상태</div>
-      <div class="chip-list">
-        <button type="button" class="chip" data-${prefix}-open aria-pressed="${state.open ? 'true' : 'false'}">
-          <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
-          <span>모집중만 보기</span>
-        </button>
-      </div>
+      <div class="chip-list">${renderChoiceChips(STATUS_OPTIONS, state.status, `${prefix}-status`)}</div>
     </div>
 
     <div class="filter-group">
@@ -58,8 +59,9 @@ function updateMobileBar() {
     badge.textContent = String(count);
     badge.hidden = count === 0;
   }
-  const openBtn = document.getElementById('mobile-open-toggle');
-  if (openBtn) openBtn.setAttribute('aria-pressed', filters.open ? 'true' : 'false');
+  document.querySelectorAll('[data-mobile-status]').forEach(btn => {
+    btn.setAttribute('aria-pressed', filters.status === btn.dataset.mobileStatus ? 'true' : 'false');
+  });
 }
 
 function updateSheetPreviewCount() {
@@ -208,7 +210,7 @@ function bindEvents() {
     deskPanel.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
-      if (btn.hasAttribute('data-desk-open')) applyFilters({ open: !filters.open });
+      if (btn.dataset.deskStatus != null) applyFilters(toggleFilterValue(filters, 'status', btn.dataset.deskStatus));
       else if (btn.dataset.deskLife != null) applyFilters(toggleFilterValue(filters, 'life', btn.dataset.deskLife));
       else if (btn.dataset.deskTarget != null) applyFilters(toggleFilterValue(filters, 'target', btn.dataset.deskTarget));
       else if (btn.dataset.deskAge != null) applyFilters(toggleFilterValue(filters, 'age', btn.dataset.deskAge));
@@ -238,10 +240,9 @@ function bindEvents() {
     });
   }
 
-  const mobileOpenToggle = document.getElementById('mobile-open-toggle');
-  if (mobileOpenToggle) {
-    mobileOpenToggle.addEventListener('click', () => applyFilters({ open: !filters.open }));
-  }
+  document.querySelectorAll('[data-mobile-status]').forEach(btn => {
+    btn.addEventListener('click', () => applyFilters(toggleFilterValue(filters, 'status', btn.dataset.mobileStatus)));
+  });
 
   // 빠른 칩(생애주기/팀/대상) 클릭 시 바텀시트 열기
   document.querySelectorAll('[data-open-sheet]').forEach(btn => {
@@ -258,7 +259,7 @@ function bindEvents() {
     sheetBody.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
-      if (btn.hasAttribute('data-sheet-open')) draftFilters = { ...draftFilters, open: !draftFilters.open };
+      if (btn.dataset.sheetStatus != null) draftFilters = toggleFilterValue(draftFilters, 'status', btn.dataset.sheetStatus);
       else if (btn.dataset.sheetLife != null) draftFilters = toggleFilterValue(draftFilters, 'life', btn.dataset.sheetLife);
       else if (btn.dataset.sheetTarget != null) draftFilters = toggleFilterValue(draftFilters, 'target', btn.dataset.sheetTarget);
       else if (btn.dataset.sheetAge != null) draftFilters = toggleFilterValue(draftFilters, 'age', btn.dataset.sheetAge);
@@ -297,7 +298,7 @@ function bindEvents() {
     const rm = e.target.closest('[data-remove-filter]');
     if (rm) {
       const k = rm.dataset.removeFilter;
-      applyFilters({ [k]: k === 'open' ? false : '' });
+      applyFilters({ [k]: '' });
       return;
     }
     if (e.target.closest('[data-reset-filters]')) {

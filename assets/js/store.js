@@ -4,12 +4,12 @@
 import { matchesKorean } from './utils/korean.js';
 
 export const DEFAULT_FILTERS = Object.freeze({
-  life: '',       // 생애주기 코드 (단일 또는 콤마)
+  life: '',       // 카테고리(생애주기) 코드
   team: '',       // 팀 ID 또는 팀명
   target: '',     // 대상유형 코드
-  age: '',        // 만 나이(숫자) 또는 연령대 코드('0-6','20s'...)
+  age: '',        // 만 나이(숫자) 또는 연령대 코드
   q: '',          // 검색어
-  open: false,    // 모집중만 보기
+  status: '',     // 모집상태: '' | OPEN | UPCOMING | ALWAYS | CLOSED
   sort: 'rec',    // rec | dday | new | name
 });
 
@@ -28,13 +28,20 @@ const AGE_GROUP_RANGES = {
 export function readFiltersFromUrl(search = window.location.search) {
   const sp = new URLSearchParams(search);
   const sort = sp.get('sort') || 'rec';
+  let status = (sp.get('status') || '').trim().toUpperCase();
+  if (!status && (sp.get('open') === '1' || sp.get('open') === 'true')) {
+    status = 'OPEN';
+  }
+  if (!['OPEN', 'UPCOMING', 'ALWAYS', 'CLOSED'].includes(status)) {
+    status = '';
+  }
   return {
     life: (sp.get('life') || '').trim(),
     team: (sp.get('team') || '').trim(),
     target: (sp.get('target') || '').trim(),
     age: (sp.get('age') || '').trim(),
     q: (sp.get('q') || '').trim(),
-    open: sp.get('open') === '1' || sp.get('open') === 'true',
+    status,
     sort: ['rec', 'dday', 'new', 'name'].includes(sort) ? sort : 'rec',
   };
 }
@@ -47,7 +54,7 @@ export function buildQueryFromFilters(f) {
   if (f.target) sp.set('target', f.target);
   if (f.age !== '' && f.age != null) sp.set('age', String(f.age));
   if (f.q) sp.set('q', f.q);
-  if (f.open) sp.set('open', '1');
+  if (f.status) sp.set('status', f.status);
   if (f.sort && f.sort !== 'rec') sp.set('sort', f.sort);
   const s = sp.toString();
   return s ? `?${s}` : '';
@@ -132,8 +139,17 @@ export function filterAndSortPrograms(programs, filters, meta = null) {
       if (!tArr.includes(filters.target) && !tArr.includes('ALL')) return false;
     }
     if (filters.age && !matchesAge(p, filters.age)) return false;
-    if (filters.open) {
-      if (!['OPEN', 'CLOSING_SOON', 'ALWAYS'].includes(p.displayStatus)) return false;
+    if (filters.status) {
+      const ds = p.displayStatus || p.recruitMode || 'UPCOMING';
+      if (filters.status === 'OPEN') {
+        if (!['OPEN', 'CLOSING_SOON'].includes(ds)) return false;
+      } else if (filters.status === 'UPCOMING') {
+        if (ds !== 'UPCOMING') return false;
+      } else if (filters.status === 'ALWAYS') {
+        if (ds !== 'ALWAYS') return false;
+      } else if (filters.status === 'CLOSED') {
+        if (!['CLOSED', 'ON_HOLD'].includes(ds)) return false;
+      }
     }
     if (filters.q) {
       const hay = [p.name, p.nameShort, p.summary, p.content, p.easyText, p.target, p.teamName, p.location, p.schedule]
@@ -181,6 +197,6 @@ export function countActiveFilters(f) {
   if (f.team) n++;
   if (f.target) n++;
   if (f.age) n++;
-  if (f.open) n++;
+  if (f.status) n++;
   return n;
 }

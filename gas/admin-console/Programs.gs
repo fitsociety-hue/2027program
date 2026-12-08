@@ -130,10 +130,11 @@ function saveProgram(p, expectedUpdatedAt) {
   var rawCap = String(p.capacity == null ? '' : p.capacity).trim();
   var capVal = (rawCap === '' || rawCap === '-') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 
+  var lifecycleNorm = (typeof normalizeLifecycleCodes_ === 'function') ? normalizeLifecycleCodes_(p.lifecycle) : String(p.lifecycle || '').trim();
   if (isNew) {
     var newId = nextProgramId_(ss);
     var row = [
-      newId, status, safeCell_(p.lifecycle), safeCell_(p.name), safeCell_(p.nameShort || ''),
+      newId, status, safeCell_(lifecycleNorm), safeCell_(p.name), safeCell_(p.nameShort || ''),
       safeCell_(p.summary || ''), safeCell_(p.content || ''), safeCell_(p.easyText || ''),
       safeCell_(p.target || ''), safeCell_(p.targetTags || ''),
       p.ageMin === '' || p.ageMin == null ? '' : Number(p.ageMin),
@@ -169,7 +170,7 @@ function saveProgram(p, expectedUpdatedAt) {
   }
 
   var updated = [
-    targetRow.id, status, safeCell_(p.lifecycle), safeCell_(p.name), safeCell_(p.nameShort || ''),
+    targetRow.id, status, safeCell_(lifecycleNorm), safeCell_(p.name), safeCell_(p.nameShort || ''),
     safeCell_(p.summary || ''), safeCell_(p.content || ''), safeCell_(p.easyText || ''),
     safeCell_(p.target || ''), safeCell_(p.targetTags || ''),
     p.ageMin === '' || p.ageMin == null ? '' : Number(p.ageMin),

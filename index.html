@@ -141,12 +141,12 @@
     <!-- 벤토 요약 -->
     <section class="section" aria-label="프로그램 한눈에 보기" style="padding-top:0">
       <div class="container bento-grid">
-        <a class="bento-card bento-card--primary" href="programs.html?open=1">
+        <a class="bento-card bento-card--primary" href="programs.html?status=OPEN">
           <span class="bento-card__eyebrow">지금 신청할 수 있어요</span>
           <span class="bento-card__num" id="stat-open-count">—</span>
           <span class="bento-card__sub">모집중·상시모집 프로그램 보기 →</span>
         </a>
-        <a class="bento-card" href="programs.html?sort=dday&amp;open=1">
+        <a class="bento-card" href="programs.html?sort=dday&amp;status=OPEN">
           <span class="bento-card__eyebrow">마감이 가까워요</span>
           <span class="bento-card__num" id="stat-soon-count">—</span>
           <span class="bento-card__sub">마감임박 프로그램 먼저 보기 →</span>
@@ -165,7 +165,7 @@
         <div class="section__head">
           <div>
             <h2 id="open-heading" class="section__title">지금 모집 중</h2>
-            <p class="section__desc">바로 참여 희망을 신청할 수 있는 프로그램이에요.</p>
+            <p id="open-desc" class="section__desc">바로 참여 희망을 신청할 수 있는 프로그램이에요.</p>
           </div>
           <div style="display:flex;align-items:center;gap:var(--space-2)">
             <div class="hscroll-nav" aria-label="목록 좌우 이동">
@@ -176,7 +176,7 @@
                 <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg>
               </button>
             </div>
-            <a class="section__more" href="programs.html?open=1">전체 보기 <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg></a>
+            <a id="open-more-link" class="section__more" href="programs.html">전체 보기 <svg aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg></a>
           </div>
         </div>
         <ul id="open-programs" class="hscroll" aria-live="polite"></ul>

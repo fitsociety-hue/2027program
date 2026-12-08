@@ -101,9 +101,17 @@
         <span>필터</span>
         <span class="chip__count" id="mobile-filter-count" hidden>0</span>
       </button>
-      <button type="button" class="chip" id="mobile-open-toggle" aria-pressed="false">
+      <button type="button" class="chip" data-mobile-status="OPEN" aria-pressed="false">
         <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
-        <span>모집중만</span>
+        <span>모집중</span>
+      </button>
+      <button type="button" class="chip" data-mobile-status="UPCOMING" aria-pressed="false">
+        <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
+        <span>모집예정</span>
+      </button>
+      <button type="button" class="chip" data-mobile-status="ALWAYS" aria-pressed="false">
+        <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
+        <span>상시모집</span>
       </button>
       <button type="button" class="chip" data-open-sheet>카테고리</button>
       <button type="button" class="chip" data-open-sheet>사업팀</button>

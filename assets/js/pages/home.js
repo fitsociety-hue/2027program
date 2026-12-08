@@ -85,6 +85,21 @@ function renderBentoAndOpen(programs) {
   if (openNum) openNum.textContent = `${openList.length}개`;
   if (soonNum) soonNum.textContent = `${soonList.length}개`;
 
+  const openHeading = document.getElementById('open-heading');
+  const openDesc = document.getElementById('open-desc');
+  const openMore = document.getElementById('open-more-link');
+  if (openList.length > 0) {
+    if (openHeading) openHeading.textContent = '지금 모집 중';
+    if (openDesc) openDesc.textContent = '바로 참여 희망을 신청할 수 있는 프로그램이에요.';
+    if (openMore) openMore.href = openList.some(p => p.displayStatus === 'OPEN' || p.displayStatus === 'CLOSING_SOON')
+      ? 'programs.html?status=OPEN'
+      : 'programs.html?status=ALWAYS';
+  } else if (list.length > 0) {
+    if (openHeading) openHeading.textContent = '2027 프로그램 미리보기';
+    if (openDesc) openDesc.textContent = '모집 예정인 2027년 복지관 프로그램을 먼저 살펴보세요.';
+    if (openMore) openMore.href = 'programs.html';
+  }
+
   const container = document.getElementById('open-programs');
   if (!container) return;
 

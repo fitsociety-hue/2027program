@@ -148,6 +148,16 @@
           </div>
 
           <div class="field">
+            <label class="field__label" for="f-recruitMode">모집 상태 <span class="req-text">필수</span></label>
+            <select id="f-recruitMode" class="select" name="recruitMode">
+              <option value="UPCOMING" selected>모집예정 (기본 · 신청 버튼 비활성화)</option>
+              <option value="OPEN">모집중 (신청 버튼 활성화)</option>
+              <option value="ALWAYS">상시모집 (신청 버튼 활성화)</option>
+              <option value="CLOSED">모집완료 (신청 버튼 비활성화)</option>
+            </select>
+          </div>
+
+          <div class="field">
             <label class="field__label" for="f-contact">문의 (담당자 / 직통전화번호) <span class="req-text">필수</span></label>
             <input id="f-contact" class="input" name="contact" required placeholder="예: 070-4215-2200 또는 홍길동 070-4215-2200">
           </div>
@@ -161,14 +171,125 @@
       <!-- 탭 3: 등록 목록 -->
       <section id="panel-list" class="doc-card" role="tabpanel" aria-labelledby="tab-list" hidden>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap">
-          <h2>현재 등록된 프로그램</h2>
+          <h2>현재 등록된 프로그램 관리</h2>
           <div class="btn-row" style="flex:0 0 auto">
             <button type="button" class="btn btn--secondary btn--sm" id="btn-export-csv">CSV로 내려받기</button>
             <button type="button" class="btn btn--ghost btn--sm" id="btn-clear-local">등록 목록 비우기</button>
           </div>
         </div>
+        <div class="callout" style="margin:var(--space-3) 0">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-info"></use></svg>
+          <p style="font-size:14px">여기서 프로그램의 <strong>모집상태(모집예정·모집중·상시모집·모집완료) 변경, 내용 수정·보완, 삭제</strong>가 가능합니다. 구글 워크스페이스 관리 콘솔에 <strong>0건</strong>으로 보인다면 우측 상단 <strong>[CSV로 내려받기]</strong> 후 관리 콘솔의 <strong>[📥 CSV 일괄 등록]</strong> 메뉴에 올려주세요.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:var(--space-3)">
+          <input type="search" id="local-search" class="input" placeholder="프로그램명·대상·사업팀·문의 검색" style="flex:1 1 200px;min-height:38px;padding:6px 12px;font-size:14px">
+          <select id="local-filter-team" class="select" aria-label="사업팀 필터" style="flex:0 0 auto;min-height:38px;padding:6px 32px 6px 10px;font-size:14px">
+            <option value="">전체 사업팀</option>
+            <option value="건강문화팀">건강문화팀</option>
+            <option value="성장지원팀">성장지원팀</option>
+            <option value="맞춤지원팀">맞춤지원팀</option>
+            <option value="지역연계팀">지역연계팀</option>
+            <option value="전략기획팀">전략기획팀</option>
+            <option value="미래경영팀">미래경영팀</option>
+          </select>
+          <select id="local-filter-rm" class="select" aria-label="모집상태 필터" style="flex:0 0 auto;min-height:38px;padding:6px 32px 6px 10px;font-size:14px">
+            <option value="">전체 모집상태</option>
+            <option value="UPCOMING">모집예정</option>
+            <option value="OPEN">모집중</option>
+            <option value="ALWAYS">상시모집</option>
+            <option value="CLOSED">모집완료</option>
+          </select>
+        </div>
+        <div id="local-bulk-bar" style="display:none;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;margin-bottom:var(--space-3);background:var(--blue-50);border:1px solid var(--blue-200);border-radius:var(--radius-md)">
+          <strong id="local-bulk-cnt" style="font-size:14px;color:var(--blue-800)">0개 선택됨</strong>
+          <select id="local-bulk-rm" class="select" aria-label="일괄 변경할 모집상태" style="min-height:34px;padding:4px 28px 4px 10px;font-size:13px">
+            <option value="UPCOMING">모집예정</option>
+            <option value="OPEN">모집중</option>
+            <option value="ALWAYS">상시모집</option>
+            <option value="CLOSED">모집완료</option>
+          </select>
+          <button type="button" class="btn btn--primary btn--sm" id="local-bulk-apply">선택 모집상태 일괄 변경</button>
+          <button type="button" class="btn btn--ghost btn--sm" id="local-bulk-delete" style="color:var(--red-700)">선택 삭제</button>
+        </div>
         <div id="local-list-wrap" style="overflow-x:auto"></div>
       </section>
+
+      <!-- 프로그램 수정·보완 모달 -->
+      <dialog id="edit-program-dialog" style="width:min(640px,calc(100vw - 24px));max-height:90vh;border:none;border-radius:var(--radius-lg);padding:var(--space-6);box-shadow:0 20px 60px rgba(0,0,0,.22)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-4)">
+          <h2 id="edit-dialog-title" style="margin:0;font-size:1.25rem">프로그램 수정 · 보완</h2>
+          <button type="button" class="btn btn--ghost btn--sm" id="edit-dialog-close">닫기</button>
+        </div>
+        <form id="edit-program-form">
+          <input type="hidden" name="id" id="ef-id">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--space-3)">
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-lifecycle">카테고리 <span class="req-text">필수</span></label>
+              <select id="ef-lifecycle" class="select" name="lifecycle" required>
+                <option value="영유아·아동">영유아·아동</option>
+                <option value="청·장년">청·장년</option>
+                <option value="중·고령">중·고령</option>
+                <option value="전연령">전연령</option>
+                <option value="지역사회">지역사회</option>
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-recruitMode">모집 상태 <span class="req-text">필수</span></label>
+              <select id="ef-recruitMode" class="select" name="recruitMode" required>
+                <option value="UPCOMING">모집예정</option>
+                <option value="OPEN">모집중</option>
+                <option value="ALWAYS">상시모집</option>
+                <option value="CLOSED">모집완료</option>
+              </select>
+            </div>
+          </div>
+          <div class="field mt-3">
+            <label class="field__label" for="ef-name">프로그램명 <span class="req-text">필수</span></label>
+            <input id="ef-name" class="input" name="name" required maxlength="60">
+          </div>
+          <div class="field">
+            <label class="field__label" for="ef-content">내용 <span class="req-text">필수</span></label>
+            <textarea id="ef-content" class="textarea" name="content" required style="min-height:96px"></textarea>
+          </div>
+          <div class="field">
+            <label class="field__label" for="ef-easyText">쉬운 설명 <span class="opt-text">선택</span></label>
+            <input id="ef-easyText" class="input" name="easyText" maxlength="200">
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--space-3)">
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-target">대상 <span class="req-text">필수</span></label>
+              <input id="ef-target" class="input" name="target" required>
+            </div>
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-capacity">정원</label>
+              <input id="ef-capacity" class="input" name="capacity" placeholder="예: 24명, 그룹당 3명, -">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-period">기간 · 일정</label>
+              <input id="ef-period" class="input" name="period" placeholder="예: 1월 ~ 12월 (주 1회)">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="field__label" for="ef-team">사업팀명 <span class="req-text">필수</span></label>
+              <select id="ef-team" class="select" name="team" required>
+                <option value="건강문화팀">건강문화팀</option>
+                <option value="성장지원팀">성장지원팀</option>
+                <option value="맞춤지원팀">맞춤지원팀</option>
+                <option value="지역연계팀">지역연계팀</option>
+                <option value="전략기획팀">전략기획팀</option>
+                <option value="미래경영팀">미래경영팀</option>
+              </select>
+            </div>
+          </div>
+          <div class="field mt-3">
+            <label class="field__label" for="ef-contact">문의 (담당자 / 직통전화번호) <span class="req-text">필수</span></label>
+            <input id="ef-contact" class="input" name="contact" required>
+          </div>
+          <div class="btn-row mt-4" style="justify-content:flex-end">
+            <button type="button" class="btn btn--ghost" id="edit-dialog-cancel">취소</button>
+            <button type="submit" class="btn btn--primary">수정 내용 저장</button>
+          </div>
+        </form>
+      </dialog>
     </div>
   </main>
 

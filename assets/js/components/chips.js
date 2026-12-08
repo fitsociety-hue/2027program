@@ -42,8 +42,9 @@ export function renderActiveFilterChips(filters, meta) {
     const ageLabel = ageMap[filters.age] || `만 ${filters.age}세`;
     chips.push({ key: 'age', label: `연령: ${ageLabel}` });
   }
-  if (filters.open) {
-    chips.push({ key: 'open', label: '모집중만 보기' });
+  if (filters.status) {
+    const STATUS_LABELS = { OPEN: '모집중', UPCOMING: '모집예정', ALWAYS: '상시모집', CLOSED: '모집완료' };
+    chips.push({ key: 'status', label: `모집상태: ${STATUS_LABELS[filters.status] || filters.status}` });
   }
   if (filters.q) {
     chips.push({ key: 'q', label: `검색: “${filters.q}”` });
