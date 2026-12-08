@@ -212,16 +212,7 @@ function bindEvents() {
       if (!btn) return;
       if (btn.dataset.deskStatus != null) applyFilters(toggleFilterValue(filters, 'status', btn.dataset.deskStatus));
       else if (btn.dataset.deskLife != null) applyFilters(toggleFilterValue(filters, 'life', btn.dataset.deskLife));
-      else if (btn.dataset.deskTarget != null) applyFilters(toggleFilterValue(filters, 'target', btn.dataset.deskTarget));
-      else if (btn.dataset.deskAge != null) applyFilters(toggleFilterValue(filters, 'age', btn.dataset.deskAge));
       else if (btn.dataset.deskTeam != null) applyFilters(toggleFilterValue(filters, 'team', btn.dataset.deskTeam));
-    });
-    deskPanel.addEventListener('input', (e) => {
-      if (!e.target.hasAttribute('data-desk-age-input')) return;
-      const num = e.target.value.replace(/\D/g, '').slice(0, 3);
-      e.target.value = num;
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => applyFilters({ age: num }), 250);
     });
   }
 
@@ -261,18 +252,9 @@ function bindEvents() {
       if (!btn) return;
       if (btn.dataset.sheetStatus != null) draftFilters = toggleFilterValue(draftFilters, 'status', btn.dataset.sheetStatus);
       else if (btn.dataset.sheetLife != null) draftFilters = toggleFilterValue(draftFilters, 'life', btn.dataset.sheetLife);
-      else if (btn.dataset.sheetTarget != null) draftFilters = toggleFilterValue(draftFilters, 'target', btn.dataset.sheetTarget);
-      else if (btn.dataset.sheetAge != null) draftFilters = toggleFilterValue(draftFilters, 'age', btn.dataset.sheetAge);
       else if (btn.dataset.sheetTeam != null) draftFilters = toggleFilterValue(draftFilters, 'team', btn.dataset.sheetTeam);
       else return;
       renderFilterGroups(sheetBody, draftFilters, 'sheet');
-      updateSheetPreviewCount();
-    });
-    sheetBody.addEventListener('input', (e) => {
-      if (!e.target.hasAttribute('data-sheet-age-input')) return;
-      const num = e.target.value.replace(/\D/g, '').slice(0, 3);
-      e.target.value = num;
-      draftFilters = { ...draftFilters, age: num };
       updateSheetPreviewCount();
     });
   }

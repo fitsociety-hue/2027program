@@ -323,7 +323,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔</div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.4</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
@@ -969,8 +969,8 @@
         '<select class="select" id="csv-mode" style="max-width:280px"><option value="new_only" selected>중복 제외 · 신규 프로그램만 추가 (권장)</option><option value="upsert">프로그램명·팀 일치 시 덮어쓰기</option><option value="append">중복 여부 무관 모두 추가</option></select>' +
         '<select class="select" id="csv-status" style="max-width:200px"><option value="PUBLISHED">바로 게시(홈페이지 노출)</option><option value="DRAFT">임시저장(검토 후 게시)</option></select>' +
         '<label style="display:inline-flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="csv-auto" checked> 파일 올리면 자동 등록</label>' +
-        '<button type="button" class="btn" id="csv-dry-btn" disabled>검증 미리보기</button>' +
-        '<button type="button" class="btn btn--primary" id="csv-run-btn" disabled>자동 등록 실행</button>' +
+        '<button type="button" class="btn" id="csv-dry-btn">검증 미리보기</button>' +
+        '<button type="button" class="btn btn--primary" id="csv-run-btn">자동 등록 실행</button>' +
       '</div><div id="csv-out"></div></div>';
 
     document.getElementById('dl-simple-tpl').addEventListener('click', function () {
@@ -1133,8 +1133,39 @@
           toast('등록 실패: ' + msg, true);
         });
     }
-    document.getElementById('csv-dry-btn').addEventListener('click', function () { runImport(true); });
-    document.getElementById('csv-run-btn').addEventListener('click', function () { runImport(false); });
+    function ensureParsedAndRun(dryRun) {
+      if (parsedRows.length > 0) {
+        runImport(dryRun);
+        return;
+      }
+      var f = fileInput && fileInput.files && fileInput.files[0];
+      if (!f) {
+        toast('먼저 CSV 파일을 선택해 주세요.', true);
+        return;
+      }
+      currentFileName = f.name;
+      var outEl = document.getElementById('csv-out');
+      outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">📂 파일을 읽고 분석하는 중입니다…</p>';
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var buf = reader.result;
+          var text = new TextDecoder('utf-8').decode(buf);
+          if (text.indexOf('\uFFFD') >= 0) text = new TextDecoder('euc-kr').decode(buf);
+          parsedRows = parseSmartCsv(text);
+          if (!parsedRows.length) {
+            outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">읽을 수 있는 프로그램 행이 없습니다.</p>';
+            return;
+          }
+          runImport(dryRun);
+        } catch (err) {
+          outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">❌ CSV 파일 읽기 오류: ' + esc(err && err.message ? err.message : String(err)) + '</p>';
+        }
+      };
+      reader.readAsArrayBuffer(f);
+    }
+    document.getElementById('csv-dry-btn').addEventListener('click', function () { ensureParsedAndRun(true); });
+    document.getElementById('csv-run-btn').addEventListener('click', function () { ensureParsedAndRun(false); });
   }
 
   function renderSettings() {

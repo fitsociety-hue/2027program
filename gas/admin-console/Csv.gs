@@ -297,6 +297,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
     }
 
     var sh = ss.getSheetByName('Programs');
+    ensureRecruitModeCol_(sh);
     var now = nowISO_();
     var toAppend = [];
 

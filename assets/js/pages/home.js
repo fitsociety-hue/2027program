@@ -26,31 +26,6 @@ function renderLifecycles(meta) {
   `).join('');
 }
 
-function renderTargetsAndAges(meta) {
-  const targetEl = document.getElementById('target-chips');
-  if (targetEl && meta && meta.targets) {
-    targetEl.innerHTML = meta.targets.map(t => `
-      <li>
-        <a class="chip" href="programs.html?target=${encodeURIComponent(t.code)}">
-          <img src="assets/img/target/${escapeHtml(t.icon || 'all')}.svg" alt="" width="20" height="20">
-          <span>${escapeHtml(t.label)}</span>
-        </a>
-      </li>
-    `).join('');
-  }
-
-  const ageEl = document.getElementById('age-chips');
-  if (ageEl && meta && meta.ageGroups) {
-    ageEl.innerHTML = meta.ageGroups.map(g => `
-      <li>
-        <a class="chip" href="programs.html?age=${encodeURIComponent(g.code)}">
-          <span>${escapeHtml(g.label)}</span>
-        </a>
-      </li>
-    `).join('');
-  }
-}
-
 function renderTeams(meta, programs) {
   const el = document.getElementById('team-list');
   if (!el || !meta || !meta.teams) return;
@@ -173,20 +148,6 @@ function bindHomeForms() {
     });
   }
 
-  const ageForm = document.getElementById('age-search-form');
-  const ageInput = document.getElementById('age-search-input');
-  if (ageForm && ageInput) {
-    ageForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const v = ageInput.value.replace(/\D/g, '');
-      if (v === '') {
-        ageInput.focus();
-        return;
-      }
-      window.location.href = `programs.html?age=${encodeURIComponent(v)}`;
-    });
-  }
-
   const scroller = document.getElementById('open-programs');
   const prev = document.getElementById('open-prev');
   const next = document.getElementById('open-next');
@@ -230,14 +191,12 @@ async function init() {
       currentMeta = fresh;
       initChrome(fresh);
       renderLifecycles(fresh);
-      renderTargetsAndAges(fresh);
       renderTeams(fresh, currentPrograms);
     },
   });
   currentMeta = meta;
   initChrome(meta);
   renderLifecycles(meta);
-  renderTargetsAndAges(meta);
   renderTeams(meta, currentPrograms);
 
   await loadPrograms(false);
