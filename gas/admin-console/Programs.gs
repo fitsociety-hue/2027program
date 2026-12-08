@@ -73,7 +73,7 @@ function listPrograms(filter) {
     return {
       id: String(p.id || ''),
       status: String(p.status || 'DRAFT'),
-      recruitMode: String(p.recruitMode || 'ALWAYS'),
+      recruitMode: String(p.recruitMode || 'UPCOMING'),
       lifecycle: String(p.lifecycle || ''),
       name: String(p.name || ''),
       nameShort: String(p.nameShort || ''),
@@ -105,7 +105,7 @@ function getProgram(id) {
       p.periodEnd = fmtDateVal_(p.periodEnd);
       p.recruitStart = fmtDateVal_(p.recruitStart);
       p.recruitEnd = fmtDateVal_(p.recruitEnd);
-      p.recruitMode = String(p.recruitMode || 'ALWAYS');
+      p.recruitMode = String(p.recruitMode || 'UPCOMING');
       return p;
     }
   }
@@ -126,7 +126,7 @@ function saveProgram(p, expectedUpdatedAt) {
   var now = nowISO_();
   var isNew = !String(p.id || '').trim();
   var status = ['DRAFT', 'PUBLISHED'].indexOf(String(p.status || 'DRAFT')) >= 0 ? p.status : 'DRAFT';
-  var recruitMode = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(String(p.recruitMode || 'ALWAYS')) >= 0 ? p.recruitMode : 'ALWAYS';
+  var recruitMode = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(String(p.recruitMode || 'UPCOMING')) >= 0 ? p.recruitMode : 'UPCOMING';
   var rawCap = String(p.capacity == null ? '' : p.capacity).trim();
   var capVal = (rawCap === '' || rawCap === '-') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 

@@ -34,7 +34,7 @@ export function noOrphan(text, minTailChars = 4) {
  */
 export function protectUnits(escapedHtml) {
   return String(escapedHtml || '').replace(
-    /(만\s?\d+[~\-–]\d+세|만\s?\d+세(?:\s?(?:이상|이하))?|\d{4}년\s?\d{1,2}월\s?\d{1,2}일|\d{1,2}월\s?\d{1,2}일|\d{2,3}-\d{3,4}-\d{4}|주\s?\d+회|월\s?\d+만\s?원|총\s?\d+회|\d+명|\d+회)/g,
+    /((?:만\s?)?\d+세?\s?[~\-–]\s?\d+세|만\s?\d+세(?:\s?(?:이상|이하))?|\d{4}년\s?\d{1,2}월\s?\d{1,2}일|\d{1,2}월\s?\d{1,2}일|\d{2,3}-\d{3,4}-\d{4}|주\s?\d+회|월\s?\d+만\s?원|총\s?\d+회|\d+명|\d+회)/g,
     '<span class="nowrap">$1</span>'
   );
 }

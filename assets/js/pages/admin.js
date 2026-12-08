@@ -196,10 +196,11 @@ function normalizeToPublicProgram(rawObj, seqNum) {
     imageKey: '',
     featured: false,
     sortOrder: seqNum,
-    displayStatus: 'ALWAYS',
+    recruitMode: 'UPCOMING',
+    displayStatus: 'UPCOMING',
     dday: null,
-    canApply: true,
-    applyBlockedReason: '',
+    canApply: false,
+    applyBlockedReason: '모집 예정이에요',
   };
 }
 
@@ -238,11 +239,21 @@ function renderLocalList() {
   wrap.innerHTML = `
     <table class="doc-table">
       <thead>
-        <tr><th>생애주기</th><th>프로그램명</th><th>대상</th><th>정원</th><th>기간</th><th>사업팀명</th><th>문의</th><th>관리</th></tr>
+        <tr><th>모집상태</th><th>카테고리</th><th>프로그램명</th><th>대상</th><th>정원</th><th>기간</th><th>사업팀명</th><th>문의</th><th>관리</th></tr>
       </thead>
       <tbody>
-        ${list.map(p => `
+        ${list.map(p => {
+          const rm = p.recruitMode || 'UPCOMING';
+          return `
           <tr>
+            <td>
+              <select class="select" data-local-rm="${escapeHtml(p.id)}" style="min-height:32px;padding:4px 28px 4px 8px;font-size:13px;min-width:104px">
+                <option value="UPCOMING"${rm === 'UPCOMING' ? ' selected' : ''}>모집예정</option>
+                <option value="OPEN"${rm === 'OPEN' ? ' selected' : ''}>모집중</option>
+                <option value="ALWAYS"${rm === 'ALWAYS' ? ' selected' : ''}>상시모집</option>
+                <option value="CLOSED"${rm === 'CLOSED' ? ' selected' : ''}>모집완료</option>
+              </select>
+            </td>
             <td>${escapeHtml(p.lifecycleRaw || p.lifecycle.join('·'))}</td>
             <td><strong><a href="program.html?id=${encodeURIComponent(p.id)}">${escapeHtml(p.name)}</a></strong></td>
             <td>${escapeHtml(p.target || '-')}</td>
@@ -251,11 +262,26 @@ function renderLocalList() {
             <td>${escapeHtml(p.teamName)}</td>
             <td>${escapeHtml(p.contactPhone)}</td>
             <td><button type="button" class="btn btn--ghost btn--sm" data-del-id="${escapeHtml(p.id)}">삭제</button></td>
-          </tr>
-        `).join('')}
+          </tr>`;
+        }).join('')}
       </tbody>
     </table>
   `;
+
+  wrap.querySelectorAll('[data-local-rm]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const id = sel.dataset.localRm;
+      const mode = sel.value;
+      const next = loadLocalPrograms().map(x => {
+        if (x.id !== id) return x;
+        const canApply = mode === 'OPEN' || mode === 'ALWAYS';
+        const reason = mode === 'UPCOMING' ? '모집 예정이에요' : (mode === 'CLOSED' ? '모집이 완료되었어요' : '');
+        return { ...x, recruitMode: mode, displayStatus: mode, canApply, applyBlockedReason: reason };
+      });
+      saveLocalPrograms(next);
+      showToast('모집 상태를 변경했어요.');
+    });
+  });
 
   wrap.querySelectorAll('[data-del-id]').forEach(btn => {
     btn.addEventListener('click', () => {

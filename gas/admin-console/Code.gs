@@ -103,7 +103,7 @@ function getDashboard() {
         id: String(pr.id || ''),
         name: String(pr.name || ''),
         status: String(pr.status || 'PUBLISHED'),
-        recruitMode: String(pr.recruitMode || 'ALWAYS'),
+        recruitMode: String(pr.recruitMode || 'UPCOMING'),
         team: pTeam,
         managerName: String(pr.managerName || ''),
         contactPhone: pPhone,

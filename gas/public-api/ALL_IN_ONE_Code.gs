@@ -329,7 +329,8 @@ function computeDisplayState_(status, recruitStart, recruitEnd, today, recruitMo
       applyBlockedReason: '',
     };
   }
-  return { displayStatus: 'ALWAYS', dday: null, canApply: true, applyBlockedReason: '' };
+  // 별도 모집기간·모집상태 미지정 시 기본값: 모집예정 (신청 비활성, 담당자가 모집중으로 변경 시 활성)
+  return { displayStatus: 'UPCOMING', dday: null, canApply: false, applyBlockedReason: '모집 예정이에요' };
 }
 
 function buildPublicPrograms_(ss, settings) {

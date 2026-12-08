@@ -8,11 +8,19 @@ const KEY_PROGRAMS = 'awl.programs.v1';
 const KEY_META = 'awl.meta.v1';
 const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
 
+function normalizeLocalRecruitState(p) {
+  const mode = p.recruitMode || 'UPCOMING';
+  if (mode === 'OPEN') return { ...p, recruitMode: 'OPEN', displayStatus: 'OPEN', canApply: true, applyBlockedReason: '' };
+  if (mode === 'ALWAYS') return { ...p, recruitMode: 'ALWAYS', displayStatus: 'ALWAYS', canApply: true, applyBlockedReason: '' };
+  if (mode === 'CLOSED') return { ...p, recruitMode: 'CLOSED', displayStatus: 'CLOSED', canApply: false, applyBlockedReason: '모집이 완료되었어요' };
+  return { ...p, recruitMode: 'UPCOMING', displayStatus: 'UPCOMING', canApply: false, applyBlockedReason: '모집 예정이에요' };
+}
+
 function readLocalAdminPrograms() {
   try {
     const raw = localStorage.getItem(KEY_LOCAL_PROGRAMS);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
+    return Array.isArray(arr) ? arr.map(normalizeLocalRecruitState) : [];
   } catch {
     return [];
   }

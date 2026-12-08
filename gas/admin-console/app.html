@@ -377,7 +377,7 @@
   }
 
   function recruitModeSelectHtml(id, currentMode) {
-    var m = currentMode || 'ALWAYS';
+    var m = currentMode || 'UPCOMING';
     return '<select class="select rm-select rm-select--' + esc(m) + '" data-recruit-mode="' + esc(id) + '" aria-label="모집 상태 선택">' +
       '<option value="UPCOMING"' + (m === 'UPCOMING' ? ' selected' : '') + '>모집예정</option>' +
       '<option value="OPEN"' + (m === 'OPEN' ? ' selected' : '') + '>모집중</option>' +
@@ -561,7 +561,7 @@
 
       var list = cachedList.filter(function (p) {
         if (teamF && p.team !== teamF) return false;
-        if (rmF && (p.recruitMode || 'ALWAYS') !== rmF) return false;
+        if (rmF && (p.recruitMode || 'UPCOMING') !== rmF) return false;
         if (stF && stF !== 'DELETED' && p.status !== stF) return false;
         if (q) {
           var hay = (p.id + ' ' + p.name + ' ' + p.target + ' ' + p.team + ' ' + p.contactPhone + ' ' + p.schedule).toLowerCase();
@@ -683,7 +683,7 @@
   function openProgramModal(p, onDone) {
     var root = document.getElementById('modal-root');
     var teamOpts = getTeamOptionsHtml(p.team || boot.user.team);
-    var rm = p.recruitMode || 'ALWAYS';
+    var rm = p.recruitMode || 'UPCOMING';
     root.innerHTML =
       '<div class="modal-bg"><div class="modal">' +
       '<div class="page-bar"><h1>' + (p.id ? '프로그램 수정 (' + esc(p.id) + ')' : '새 프로그램 등록') + '</h1><button class="btn btn--sm" id="close-modal">닫기</button></div>' +

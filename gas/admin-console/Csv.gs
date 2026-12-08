@@ -293,7 +293,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
           it.sortOrder === '' ? '' : Number(it.sortOrder), ex.holdReason || '',
-          ex.createdAt || now, ex.createdBy || u.email, now, u.email, ex.recruitMode || 'ALWAYS'
+          ex.createdAt || now, ex.createdBy || u.email, now, u.email, ex.recruitMode || 'UPCOMING'
         ];
         sh.getRange(ex._row, 1, 1, PROG_COLS_.length).setValues([upd]);
       } else {
@@ -306,7 +306,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
-          it.sortOrder === '' ? '' : Number(it.sortOrder), '', now, u.email, now, u.email, 'ALWAYS'
+          it.sortOrder === '' ? '' : Number(it.sortOrder), '', now, u.email, now, u.email, 'UPCOMING'
         ]);
       }
     }
