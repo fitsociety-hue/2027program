@@ -17,8 +17,17 @@ function currentUser_() {
   if (!email) throw new Error('UNAUTHORIZED');
   if (domain && !email.endsWith('@' + domain)) throw new Error('UNAUTHORIZED');
 
-  if (isMasterAdminSession_(u.email)) {
-    return { ok: true, dashboard: buildDashboard_(u, getSS_()) };
+  if (isMasterAdminSession_(email)) {
+    return {
+      email: email,
+      name: '총괄관리자',
+      team: '',
+      position: '관리자',
+      ext: '',
+      role: 'SUPER_ADMIN',
+      hasPin: true,
+      isMaster: true,
+    };
   }
 
   var cache = CacheService.getScriptCache();

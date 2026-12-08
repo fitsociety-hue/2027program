@@ -294,6 +294,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
         teamSh.appendRow([tid, safeCell_(tn), safeCell_(shortN), '#2F62B8', 'planning', safeCell_((firstItem && firstItem.contactPhone) || settings.ORG_PHONE || '02-478-0741'), '', 'Y', 'Y', 'Y', nextOrd]);
         nextOrd++;
       });
+      try { CacheService.getScriptCache().remove('boot:meta:v1'); } catch (e) { /* ignore */ }
     }
 
     var sh = ss.getSheetByName('Programs');

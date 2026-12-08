@@ -218,7 +218,13 @@ function buildDashboard_(u, ss) {
 
 /** 스프레드시트 초기 설치 (시트·헤더·기본 코드·팀·설정 자동 생성) — 최초 1회 실행 */
 function setupSheets() {
-  var ss = getSS_();
+  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  setupSheetsOn_(ss);
+  CacheService.getScriptCache().put('sheets_ready:' + ss.getId(), '1', 21600);
+}
+
+function setupSheetsOn_(ss) {
   var specs = {
     Programs: [
       'id','status','lifecycle','name','nameShort','summary','content','easyText','target','targetTags',

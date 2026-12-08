@@ -4,6 +4,14 @@
   var boot = null;
   var state = { page: appEl.dataset.page || 'dashboard', initId: appEl.dataset.id || '' };
 
+  window.addEventListener('error', function (ev) {
+    try { toast('화면 오류: ' + (ev && ev.message ? ev.message : '알 수 없는 오류'), true); } catch (e) { /* ignore */ }
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    try { toast('처리 오류: ' + (r && r.message ? r.message : String(r)), true); } catch (e) { /* ignore */ }
+  });
+
   function call(fn) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
@@ -20,6 +28,13 @@
 
   function toast(msg, isErr) {
     var box = document.getElementById('toast-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'toast-box';
+      box.className = 'toast-box';
+      box.setAttribute('role', 'status');
+      document.body.appendChild(box);
+    }
     var el = document.createElement('div');
     el.className = 'toast' + (isErr ? ' toast--err' : '');
     el.textContent = msg;
@@ -239,7 +254,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.5</span></div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.6</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {

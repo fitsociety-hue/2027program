@@ -1,10 +1,35 @@
 /**
  * Util.gs — 관리 콘솔 공통 유틸리티
  */
+var SS_MEMO_ = null;
+var REQUIRED_SHEETS_ = ['Programs', 'Applications', 'Staff', 'Teams', 'Codes', 'Settings', 'AuditLog', 'ImportLog'];
+
 function getSS_() {
+  if (SS_MEMO_) return SS_MEMO_;
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (id) return SpreadsheetApp.openById(id);
-  return SpreadsheetApp.getActiveSpreadsheet();
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('연결된 스프레드시트를 찾을 수 없습니다. 스크립트 속성 SPREADSHEET_ID를 확인해 주세요.');
+  SS_MEMO_ = ss;
+  ensureSheetsReady_(ss);
+  return ss;
+}
+
+/** 필수 시트(Programs 등)가 없으면 자동 생성 — 최초 1회만 실제 실행되고 이후 6시간 캐시 */
+function ensureSheetsReady_(ss) {
+  var cache = CacheService.getScriptCache();
+  var flagKey = 'sheets_ready:' + ss.getId();
+  if (cache.get(flagKey) === '1') return;
+  var missing = REQUIRED_SHEETS_.filter(function (n) { return !ss.getSheetByName(n); });
+  if (missing.length) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      setupSheetsOn_(ss);
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  cache.put(flagKey, '1', 21600);
 }
 
 function todayKST_() {
