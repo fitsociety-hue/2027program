@@ -248,6 +248,7 @@ function setupSheetsOn_(ss) {
 
   Object.keys(specs).forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    ensureSheetCols_(sh, specs[name].length);
     if (sh.getLastRow() === 0) {
       sh.getRange(1, 1, 1, specs[name].length).setValues([specs[name]]);
       sh.setFrozenRows(1);

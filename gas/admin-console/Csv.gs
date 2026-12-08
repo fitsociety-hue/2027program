@@ -95,8 +95,8 @@ function parseContactField_(rawContact, fallbackName, fallbackPhone) {
 
 /** 안내 행 · 예시 행 여부 판별 */
 function isTemplateGuideRow_(r) {
-  var life = String(r.lifecycle || r['생애주기'] || r['카테고리'] || '').trim();
-  var name = String(r.name || r['프로그램명'] || '').trim();
+  var life = pickCol_(r, ['lifecycle', '생애주기', '카테고리'], /생애주기|카테고리/).trim();
+  var name = pickCol_(r, ['name', '프로그램명', '사업명'], /프로그램명|서비스명/).trim();
   if (!life && !name) return true;
   if (/^생애\s*주기별로/.test(life) || /^프로그램\/서비스\s*명/.test(name)) return true;
   if (/^예시$/.test(life)) return true;
@@ -115,10 +115,32 @@ function parseRecruitModeCsv_(raw) {
   return 'UPCOMING';
 }
 
-function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
+/** 유연한 헤더 조회: 공백·줄바꿈·괄호 설명이 붙은 열 이름도 자동 매칭 */
+function pickCol_(r, exactKeys, pattern) {
+  for (var i = 0; i < exactKeys.length; i++) {
+    var k = exactKeys[i];
+    if (r[k] !== undefined && r[k] !== null && String(r[k]).trim() !== '') return String(r[k]);
+  }
+  if (pattern) {
+    var keys = Object.keys(r || {});
+    for (var j = 0; j < keys.length; j++) {
+      var nk = keys[j].replace(/[\s\r\n]+/g, '');
+      if (pattern.test(nk) && r[keys[j]] !== undefined && r[keys[j]] !== null && String(r[keys[j]]).trim() !== '') {
+        return String(r[keys[j]]);
+      }
+    }
+  }
+  return '';
+}
+
+function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
   var u = requireRole_('TEAM_ADMIN');
+  var rows = rowsInput;
+  if (typeof rows === 'string') {
+    try { rows = JSON.parse(rows); } catch (e) { throw new Error('CSV 데이터 해석 오류: ' + e.message); }
+  }
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('가져올 데이터가 없습니다.');
-  if (rows.length > 500) throw new Error('한 번에 최대 500행까지 가져올 수 있습니다.');
+  if (rows.length > 1000) throw new Error('한 번에 최대 1,000행까지 가져올 수 있습니다.');
   var importMode = mode || 'new_only';
 
   var ss = getSS_();
@@ -176,21 +198,21 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
     }
 
     var errs = [];
-    var name = String(r.name || r['프로그램명'] || '').trim();
+    var name = pickCol_(r, ['name', '프로그램명', '사업명'], /프로그램명|서비스명/).trim();
     if (!name) errs.push('프로그램명 누락');
 
-    var rawLife = String(r.lifecycle || r['생애주기'] || r['카테고리'] || '').trim();
+    var rawLife = pickCol_(r, ['lifecycle', '생애주기', '카테고리'], /생애주기|카테고리/).trim();
     var mappedLife = parseLifecyclesCsv_(rawLife, lifeMap);
     if (!mappedLife.length) errs.push('생애주기 값 오류: ' + (rawLife || '(비어있음)'));
 
-    var content = String(r.content || r['내용'] || '').trim();
-    var summary = String(r.summary || r['한줄요약'] || '').trim();
+    var content = pickCol_(r, ['content', '내용', '프로그램내용'], /^내용|사업내용/).trim();
+    var summary = pickCol_(r, ['summary', '한줄요약'], /요약/).trim();
     if (!summary && content) {
       summary = content.replace(/\r?\n/g, ' ').trim().slice(0, 60);
     }
 
-    var target = String(r.target || r['대상'] || '').trim();
-    var rawTargetTags = String(r.targetTags || r['대상유형'] || '').trim();
+    var target = pickCol_(r, ['target', '대상', '이용대상'], /^대상|이용대상/).trim();
+    var rawTargetTags = pickCol_(r, ['targetTags', '대상유형'], /대상유형/).trim();
     var mappedTags = rawTargetTags
       ? rawTargetTags.split(/[|·,\/]/).map(function (s) { return targetMap[s.trim()] || ''; }).filter(Boolean).join('|')
       : inferTargetTags_(target, content);
@@ -200,12 +222,12 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
     var ageMax = r.ageMax !== undefined && r.ageMax !== '' ? r.ageMax : (r['최대연령'] !== undefined && r['최대연령'] !== '' ? r['최대연령'] : extractedAge.max);
 
     // 기간 처리: 상세 양식(기간시작/기간종료/운영일정) 또는 간편 양식(기간) 모두 지원
-    var parsedPeriod = parsePeriodField_(r['기간'] || r.period || '');
+    var parsedPeriod = parsePeriodField_(pickCol_(r, ['기간', 'period', '운영기간'], /^기간|운영기간/));
     var periodStart = fmtDateVal_(r.periodStart || r['기간시작']) || parsedPeriod.start;
     var periodEnd = fmtDateVal_(r.periodEnd || r['기간종료']) || parsedPeriod.end;
     var schedule = String(r.schedule || r['운영일정'] || parsedPeriod.schedule || '').trim();
 
-    var rawTeam = String(r.team || r['사업팀명'] || u.team || '').trim();
+    var rawTeam = (pickCol_(r, ['team', '사업팀명', '사업팀', '담당팀'], /사업팀|담당팀/) || u.team || '').trim();
     if (!rawTeam) errs.push('사업팀명 누락');
     if (rawTeam && !teamNames[rawTeam]) {
       if (u.role === 'SUPER_ADMIN') {
@@ -220,7 +242,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
 
     // 문의 처리: 상세 양식(담당자/문의전화) 또는 간편 양식(문의) 모두 지원
     var teamPhone = (teamNames[rawTeam] && teamNames[rawTeam].phone) || settings.ORG_PHONE || '02-478-0741';
-    var parsedContact = parseContactField_(r['문의'] || r.contact || '', u.name || rawTeam, teamPhone);
+    var parsedContact = parseContactField_(pickCol_(r, ['문의', 'contact', '문의처'], /^문의|연락처/), u.name || rawTeam, teamPhone);
     var managerName = String(r.managerName || r['담당자'] || parsedContact.managerName || '').trim();
     var contactPhone = String(r.contactPhone || r['문의전화'] || parsedContact.contactPhone || '').trim();
 
@@ -240,7 +262,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
       targetTags: mappedTags,
       ageMin: ageMin,
       ageMax: ageMax,
-      capacity: r.capacity !== undefined ? r.capacity : (r['정원'] !== undefined ? r['정원'] : 0),
+      capacity: (r.capacity !== undefined && r.capacity !== '') ? r.capacity : (pickCol_(r, ['정원', '모집정원'], /정원/) || 0),
       periodStart: periodStart,
       periodEnd: periodEnd,
       schedule: schedule,

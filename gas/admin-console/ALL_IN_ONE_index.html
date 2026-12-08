@@ -353,7 +353,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.6</span></div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.7</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
@@ -987,7 +987,7 @@
     var parsedRows = [];
     var currentFileName = '';
     view.innerHTML =
-      '<div class="page-bar"><h1>CSV 자동 일괄 등록</h1><div class="btn-row">' +
+      '<div class="page-bar"><h1>CSV 자동 일괄 등록 <small style="font-size:13px;color:var(--blue-700);font-weight:600">(v2.7 내장 파서)</small></h1><div class="btn-row">' +
         '<button type="button" class="btn" id="dl-simple-tpl">📥 8개 항목 간편 양식 받기</button>' +
       '</div></div>' +
       '<div class="card">' +
@@ -1078,6 +1078,17 @@
       return out;
     }
 
+    function decodeCsvBuffer(buf) {
+      var text = new TextDecoder('utf-8').decode(buf);
+      if (text.indexOf('\uFFFD') >= 0) {
+        try { text = new TextDecoder('euc-kr').decode(buf); }
+        catch (e1) {
+          try { text = new TextDecoder('ks_c_5601-1987').decode(buf); } catch (e2) { /* fallback utf-8 */ }
+        }
+      }
+      return text;
+    }
+
     function handleFile(file) {
       if (!file) return;
       currentFileName = file.name;
@@ -1086,14 +1097,8 @@
       var reader = new FileReader();
       reader.onload = function () {
         try {
-          var buf = reader.result;
-          var text = new TextDecoder('utf-8').decode(buf);
-          if (text.indexOf('\uFFFD') >= 0) {
-            text = new TextDecoder('euc-kr').decode(buf);
-          }
+          var text = decodeCsvBuffer(reader.result);
           parsedRows = parseSmartCsv(text);
-          document.getElementById('csv-dry-btn').disabled = parsedRows.length === 0;
-          document.getElementById('csv-run-btn').disabled = parsedRows.length === 0;
           if (!parsedRows.length) {
             outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">읽을 수 있는 프로그램 행이 없습니다. CSV 첫 줄(헤더)에 <strong>생애주기</strong>와 <strong>프로그램명</strong>이 있는지 확인해 주세요.</p>';
             return;
@@ -1119,6 +1124,7 @@
     var fileInput = document.getElementById('csv-file');
     var dropZone = document.getElementById('csv-drop');
     fileInput.addEventListener('change', function (e) { handleFile(e.target.files[0]); });
+    dropZone.addEventListener('click', function (e) { if (e.target !== fileInput) fileInput.click(); });
     dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.style.borderColor = 'var(--blue-600)'; });
     dropZone.addEventListener('dragleave', function () { dropZone.style.borderColor = 'var(--blue-200)'; });
     dropZone.addEventListener('drop', function (e) {
@@ -1138,7 +1144,8 @@
       if (dryBtn) dryBtn.disabled = true;
       if (runBtn) runBtn.disabled = true;
       outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">⏳ ' + (dryRun ? '검증 미리보기를' : '스프레드시트에 등록을') + ' 진행하고 있습니다… (' + parsedRows.length + '행)</p>';
-      call('importPrograms', parsedRows, mode, dryRun, currentFileName, defStatus)
+      // google.script.run 한글 키 객체 직렬화 오류를 원천 차단하기 위해 JSON 문자열로 안전하게 전달
+      call('importPrograms', JSON.stringify(parsedRows), mode, dryRun, currentFileName, defStatus)
         .then(function (r) {
           if (dryBtn) dryBtn.disabled = false;
           if (runBtn) runBtn.disabled = false;
@@ -1180,9 +1187,7 @@
       var reader = new FileReader();
       reader.onload = function () {
         try {
-          var buf = reader.result;
-          var text = new TextDecoder('utf-8').decode(buf);
-          if (text.indexOf('\uFFFD') >= 0) text = new TextDecoder('euc-kr').decode(buf);
+          var text = decodeCsvBuffer(reader.result);
           parsedRows = parseSmartCsv(text);
           if (!parsedRows.length) {
             outEl.innerHTML = '<p style="color:var(--danger-600);font-weight:600">읽을 수 있는 프로그램 행이 없습니다.</p>';

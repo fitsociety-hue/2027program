@@ -24,6 +24,7 @@ function canManageProgram_(u, prog) {
 }
 
 function ensureRecruitModeCol_(sh) {
+  ensureSheetCols_(sh, 33);
   if (String(sh.getRange(1, 33).getValue() || '').trim() !== 'recruitMode') {
     sh.getRange(1, 33).setValue('recruitMode');
   }

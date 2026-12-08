@@ -14,6 +14,13 @@ function getSS_() {
   return ss;
 }
 
+/** 시트 열 수가 minCols보다 적으면 자동 확장 (기본 26열 시트에서 33열 접근 시 오류 방지) */
+function ensureSheetCols_(sh, minCols) {
+  if (!sh) return;
+  var cur = sh.getMaxColumns();
+  if (cur < minCols) sh.insertColumnsAfter(cur, minCols - cur);
+}
+
 /** 필수 시트(Programs 등)가 없으면 자동 생성 — 최초 1회만 실제 실행되고 이후 6시간 캐시 */
 function ensureSheetsReady_(ss) {
   var cache = CacheService.getScriptCache();
