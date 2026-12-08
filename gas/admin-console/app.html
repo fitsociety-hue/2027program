@@ -78,6 +78,7 @@
   function backToMainHtml() {
     return '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--gray-100);text-align:center">' +
       '<a class="btn" href="' + esc(getPublicUrl()) + '" target="_top" style="width:100%">🏠 메인 페이지로 돌아가기</a>' +
+      '<div style="margin-top:8px;font-size:11px;color:var(--gray-500)">강동어울림 관리 콘솔 v2.8</div>' +
     '</div>';
   }
 
@@ -97,6 +98,7 @@
       '<form id="master-login-form">' +
         '<div class="field"><label for="ma-id">관리자 아이디</label><input id="ma-id" class="input" name="id" required autocomplete="username" placeholder="아이디 입력" autofocus></div>' +
         '<div class="field"><label for="ma-pw">비밀번호</label><input id="ma-pw" class="input" type="password" name="pw" required autocomplete="current-password" placeholder="비밀번호 입력"></div>' +
+        '<div id="master-login-err" style="display:none;margin:10px 0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:13px;font-weight:600"></div>' +
         '<button type="submit" class="btn btn--primary" style="width:100%">관리자 대시보드 열기</button>' +
       '</form>' + backToMainHtml() + '</div>';
 
@@ -112,6 +114,8 @@
     document.getElementById('master-login-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = e.target.querySelector('button[type="submit"]');
+      var errBox = document.getElementById('master-login-err');
+      if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
       var id = String(document.getElementById('ma-id').value || '').trim();
       var pw = String(document.getElementById('ma-pw').value || '').trim();
       if (btn) { btn.disabled = true; btn.textContent = '로그인 중…'; }
@@ -127,7 +131,9 @@
         }
       }).catch(function (err) {
         if (btn) { btn.disabled = false; btn.textContent = '관리자 대시보드 열기'; }
-        toast(err.message, true);
+        var msg = (err && err.message) || String(err);
+        if (errBox) { errBox.textContent = '❌ ' + msg; errBox.style.display = 'block'; }
+        toast(msg, true);
       });
     });
   }
@@ -162,21 +168,43 @@
         '<div class="field"><label>비밀번호 4자리 * (0으로 시작 가능)</label><input class="input" type="password" name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="숫자 4자리 (예: 0123)"></div>' +
         '<div class="field"><label>비밀번호 4자리 확인 *</label><input class="input" type="password" name="pin2" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="new-password" required placeholder="한 번 더 입력"></div>' +
       '</div>' +
+      '<div id="signup-err" style="display:none;margin:10px 0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:13px;font-weight:600"></div>' +
       '<button type="submit" class="btn btn--primary" style="width:100%">간편 가입하고 내 대시보드 시작하기</button>' +
       '</form>' + backToMainHtml() + '</div>';
     document.getElementById('signup-form').addEventListener('submit', function (e) {
       e.preventDefault();
+      var btn = e.target.querySelector('button[type="submit"]');
+      var errBox = document.getElementById('signup-err');
+      function showErr(m) {
+        if (errBox) { errBox.textContent = '❌ ' + m; errBox.style.display = 'block'; }
+        toast(m, true);
+      }
+      if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
       var fd = new FormData(e.target);
+      var name = String(fd.get('name') || '').trim();
+      var pos = String(fd.get('position') || '팀원').trim();
+      var team = String(fd.get('team') || '').trim();
+      var ext = String(fd.get('ext') || '').trim();
       var pin = String(fd.get('pin') || '').trim();
       var pin2 = String(fd.get('pin2') || '').trim();
-      if (!/^\d{4}$/.test(pin)) { toast('비밀번호는 숫자 4자리로 입력해 주세요. (0으로 시작 가능)', true); return; }
-      if (pin !== pin2) { toast('비밀번호 4자리가 서로 일치하지 않아요.', true); return; }
-      call('registerStaff', {
-        name: fd.get('name'), team: fd.get('team'), position: fd.get('position'), ext: fd.get('ext'), pin: pin
-      }).then(function () {
+      if (name.length < 2) { showErr('이름을 2자 이상 입력해 주세요.'); return; }
+      if ((pos === '팀장' || pos === '팀원') && !team) { showErr('소속 사업팀명을 선택해 주세요.'); return; }
+      if (!/^\d{4}$/.test(pin)) { showErr('비밀번호는 숫자 4자리로 입력해 주세요. (0으로 시작 가능)'); return; }
+      if (pin !== pin2) { showErr('비밀번호 4자리가 서로 일치하지 않아요.'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '가입 처리 중…'; }
+      call('registerStaff', JSON.stringify({ name: name, team: team, position: pos, ext: ext, pin: pin })).then(function (res) {
         toast('가입이 완료되었어요!');
-        init();
-      }).catch(function (err) { toast(err.message, true); });
+        if (boot && res && res.user && res.dashboard) {
+          boot.user = res.user;
+          boot.pinRequired = false;
+          renderShell(res.dashboard);
+        } else {
+          init();
+        }
+      }).catch(function (err) {
+        if (btn) { btn.disabled = false; btn.textContent = '간편 가입하고 내 대시보드 시작하기'; }
+        showErr((err && err.message) || String(err));
+      });
     });
     appEl.querySelector('[data-gate-tab="admin"]').addEventListener('click', renderAdminLoginGate);
   }
@@ -254,7 +282,7 @@
     appEl.innerHTML =
       '<div class="layout">' +
       '<aside class="sidebar">' +
-        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.7</span></div>' +
+        '<div class="sidebar__brand">강동어울림 관리 콘솔 <span style="font-size:11px;font-weight:500;opacity:.75">v2.8</span></div>' +
         '<div class="sidebar__user"><strong>' + esc(u.name || u.email) + '</strong>' + (u.position ? ' (' + esc(u.position) + ')' : '') + '<br>' + esc(u.team || '복지관 전체') + ' · ' + esc(u.ext || '번호 미등록') + '</div>' +
         '<nav style="display:grid;gap:4px">' +
           nav.map(function (n) {
@@ -888,7 +916,7 @@
     var parsedRows = [];
     var currentFileName = '';
     view.innerHTML =
-      '<div class="page-bar"><h1>CSV 자동 일괄 등록 <small style="font-size:13px;color:var(--blue-700);font-weight:600">(v2.7 내장 파서)</small></h1><div class="btn-row">' +
+      '<div class="page-bar"><h1>CSV 자동 일괄 등록 <small style="font-size:13px;color:var(--blue-700);font-weight:600">(v2.8 내장 파서)</small></h1><div class="btn-row">' +
         '<button type="button" class="btn" id="dl-simple-tpl">📥 8개 항목 간편 양식 받기</button>' +
       '</div></div>' +
       '<div class="card">' +

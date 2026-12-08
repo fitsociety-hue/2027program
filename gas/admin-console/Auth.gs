@@ -14,8 +14,8 @@ function currentUser_() {
   var email = String(Session.getActiveUser().getEmail() || '').toLowerCase().trim();
   var props = PropertiesService.getScriptProperties();
   var domain = String(props.getProperty('ORG_DOMAIN') || '').toLowerCase().trim();
-  if (!email) throw new Error('UNAUTHORIZED');
-  if (domain && !email.endsWith('@' + domain)) throw new Error('UNAUTHORIZED');
+  if (!email) throw new Error('구글 워크스페이스 계정 이메일을 확인할 수 없습니다. Apps Script [배포 관리]에서 액세스 권한을 "강동어울림복지관(gde.or.kr) 내 모든 사용자"로 설정해 주세요.');
+  if (domain && !email.endsWith('@' + domain)) throw new Error('강동어울림복지관(@' + domain + ') 계정으로만 로그인할 수 있습니다.');
 
   if (isMasterAdminSession_(email)) {
     return {
@@ -91,6 +91,8 @@ function assertTeamScope_(u, team) {
 }
 
 function ensurePinCol_(sh) {
+  if (!sh) return;
+  ensureSheetCols_(sh, 11);
   if (String(sh.getRange(1, 11).getValue() || '').trim() !== 'pinHash') {
     sh.getRange(1, 11).setValue('pinHash');
   }
@@ -180,11 +182,15 @@ function roleForPosition_(position) {
   return 'STAFF';
 }
 
-/** 미등록 직원 간편 회원가입 (관장/사무국장/팀장/팀원 + 4자리 비밀번호 앞자리 0 지원) */
-function registerStaff(form) {
+/** 미등록 직원 간편 회원가입 (관장/사무국장/팀장/팀원 + 4자리 비밀번호 앞자리 0 지원 + 단일 RPC 즉시 진입) */
+function registerStaff(formInput) {
+  var form = formInput;
+  if (typeof form === 'string') {
+    try { form = JSON.parse(form); } catch (e) { throw new Error('회원가입 입력 데이터 오류: ' + e.message); }
+  }
   var u = currentUser_();
   if (u.role !== 'UNREGISTERED') {
-    throw new Error('이미 가입된 계정입니다.');
+    throw new Error('이미 가입된 계정(' + u.email + ')입니다. 새로고침 후 로그인해 주세요.');
   }
   var name = String((form && form.name) || '').trim();
   var team = String((form && form.team) || '').trim();
@@ -199,6 +205,10 @@ function registerStaff(form) {
 
   var ss = getSS_();
   var sh = ss.getSheetByName('Staff');
+  if (!sh) {
+    setupSheetsOn_(ss);
+    sh = ss.getSheetByName('Staff');
+  }
   ensurePinCol_(sh);
   var now = nowISO_();
   var autoApprove = String(PropertiesService.getScriptProperties().getProperty('AUTO_APPROVE_STAFF') || 'Y').toUpperCase() !== 'N';
@@ -208,13 +218,26 @@ function registerStaff(form) {
   sh.appendRow([safeCell_(u.email), safeCell_(name), safeCell_(team), safeCell_(position), safeCell_(ext), initRole, now, autoApprove ? now : '', autoApprove ? 'auto-workspace' : '', now, pinHash]);
   invalidateStaffCache_(u.email);
   markPinVerified_(u.email);
-  logAudit_(u.email, 'STAFF_SIGNUP', u.email, name + ' / ' + position + ' / ' + team + ' / ' + ext + ' (' + initRole + ')');
+  try {
+    var auditSh = ss.getSheetByName('AuditLog');
+    if (auditSh) auditSh.appendRow([now, safeCell_(u.email), 'STAFF_SIGNUP', safeCell_(u.email), safeCell_(name + ' / ' + position + ' / ' + team + ' / ' + ext + ' (' + initRole + ')')]);
+  } catch (e) { /* ignore */ }
 
   try {
     notifyStaffSignup_({ email: u.email, name: name, team: team, position: position }, ss);
   } catch (e) { /* ignore */ }
 
-  return { ok: true, role: initRole, position: position };
+  var newUser = {
+    email: u.email,
+    name: name,
+    team: team,
+    position: position,
+    ext: ext,
+    role: initRole,
+    hasPin: true,
+  };
+  var dash = (ROLE_RANK_[initRole] >= 1) ? buildDashboard_(newUser, ss) : null;
+  return { ok: true, role: initRole, position: position, user: newUser, dashboard: dash };
 }
 
 /** 4자리 비밀번호 로그인 확인 (앞자리 0 완벽 지원, 5회 실패 시 5분 제한) */
