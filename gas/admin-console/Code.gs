@@ -186,7 +186,7 @@ function getDashboard() {
     avgContactDays: contactedCnt ? Math.round((totalHours / contactedCnt / 24) * 10) / 10 : 0,
     progCount: progCount,
     myProgramCount: myPrograms.length,
-    myPrograms: myPrograms.slice(0, 100),
+    myPrograms: myPrograms.slice(0, 500),
     myApplications: myApplications.reverse().slice(0, 100),
     teamSummary: scope === 'ALL' ? Object.keys(teamStats).map(function (k) { return teamStats[k]; }) : [],
     byTeam: byTeam,

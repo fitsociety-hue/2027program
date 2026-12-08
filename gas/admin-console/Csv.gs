@@ -103,10 +103,23 @@ function isTemplateGuideRow_(r) {
   return false;
 }
 
+function normProgKey_(name, team) {
+  return String(name || '').replace(/\s+/g, '').toLowerCase() + '||' + String(team || '').replace(/\s+/g, '').toLowerCase();
+}
+
+function parseRecruitModeCsv_(raw) {
+  var s = String(raw || '').trim().toUpperCase();
+  if (s === 'OPEN' || s === '모집중') return 'OPEN';
+  if (s === 'ALWAYS' || s === '상시모집') return 'ALWAYS';
+  if (s === 'CLOSED' || s === '모집완료' || s === '마감') return 'CLOSED';
+  return 'UPCOMING';
+}
+
 function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
   var u = requireRole_('TEAM_ADMIN');
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('가져올 데이터가 없습니다.');
   if (rows.length > 500) throw new Error('한 번에 최대 500행까지 가져올 수 있습니다.');
+  var importMode = mode || 'new_only';
 
   var ss = getSS_();
   var settings = getSettingsMap_(ss);
@@ -143,14 +156,16 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
   existingRows.forEach(function (r) {
     var rid = String(r.id || '').trim();
     if (rid) existingById[rid] = r;
-    var key = String(r.name || '').trim() + '||' + String(r.team || '').trim();
-    if (r.status !== 'DELETED') existingByNameTeam[key] = r;
+    var key = normProgKey_(r.name, r.team);
+    if (r.status !== 'DELETED' && String(r.name || '').trim()) existingByNameTeam[key] = r;
   });
 
   var results = [];
   var validItems = [];
   var newTeamsToAdd = {};
   var skippedCount = 0;
+  var dupSkippedCount = 0;
+  var seenBatchKeys = {};
 
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
@@ -240,18 +255,31 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
       imageKey: String(r.imageKey || r['대표이미지'] || '').trim(),
       featured: String(r.featured || r['추천'] || '').trim().toUpperCase() === 'Y' ? 'Y' : '',
       sortOrder: r.sortOrder !== undefined ? r.sortOrder : (r['정렬순서'] || ''),
+      recruitMode: parseRecruitModeCsv_(r.recruitMode || r['모집상태'] || ''),
     };
 
     if (errs.length) {
       results.push({ rowIndex: i + 1, ok: false, name: name, errors: errs });
     } else {
-      results.push({ rowIndex: i + 1, ok: true, name: name, team: rawTeam, lifecycle: item.lifecycle, status: status, errors: [] });
-      validItems.push(item);
+      var nKey = normProgKey_(name, rawTeam);
+      var isDup = (importMode === 'new_only') && (
+        (item.id && !!existingById[item.id]) ||
+        !!existingByNameTeam[nKey] ||
+        !!seenBatchKeys[nKey]
+      );
+      if (isDup) {
+        dupSkippedCount++;
+        results.push({ rowIndex: i + 1, ok: true, skipped: true, duplicate: true, name: name, team: rawTeam, lifecycle: item.lifecycle, status: status, errors: ['기존 등록 중복 제외'] });
+      } else {
+        seenBatchKeys[nKey] = true;
+        results.push({ rowIndex: i + 1, ok: true, name: name, team: rawTeam, lifecycle: item.lifecycle, status: status, errors: [] });
+        validItems.push(item);
+      }
     }
   }
 
   var successCount = validItems.length;
-  var failCount = rows.length - successCount - skippedCount;
+  var failCount = rows.length - successCount - skippedCount - dupSkippedCount;
 
   if (!dryRun && validItems.length > 0) {
     // SUPER_ADMIN이 신규 팀명이 포함된 CSV를 올리면 Teams 시트에 자동 등록
@@ -281,11 +309,11 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
 
     for (var j = 0; j < validItems.length; j++) {
       var it = validItems[j];
-      var ex = it.id ? existingById[it.id] : (mode === 'upsert' ? existingByNameTeam[it.name + '||' + it.team] : null);
+      var ex = it.id ? existingById[it.id] : (importMode === 'upsert' ? existingByNameTeam[normProgKey_(it.name, it.team)] : null);
       var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
       var capCell = (rawCap === '' || rawCap === '-' || rawCap === '없음') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 
-      if (ex && mode === 'upsert') {
+      if (ex && importMode === 'upsert') {
         var upd = [
           ex.id, it.status, safeCell_(it.lifecycle), safeCell_(it.name), safeCell_(it.nameShort),
           safeCell_(it.summary), safeCell_(it.content), safeCell_(it.easyText), safeCell_(it.target), safeCell_(it.targetTags),
@@ -294,7 +322,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
           it.sortOrder === '' ? '' : Number(it.sortOrder), ex.holdReason || '',
-          ex.createdAt || now, ex.createdBy || u.email, now, u.email, ex.recruitMode || 'UPCOMING'
+          ex.createdAt || now, ex.createdBy || u.email, now, u.email, ex.recruitMode || it.recruitMode || 'UPCOMING'
         ];
         sh.getRange(ex._row, 1, 1, PROG_COLS_.length).setValues([upd]);
       } else {
@@ -307,7 +335,7 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
           it.periodStart, it.periodEnd, safeCell_(it.schedule), it.recruitStart, it.recruitEnd,
           safeCell_(it.team), safeCell_(it.managerName), safeCell_(it.contactPhone), safeCell_(it.contactExt),
           safeCell_(it.location), safeCell_(it.fee), safeCell_(it.imageKey), it.featured,
-          it.sortOrder === '' ? '' : Number(it.sortOrder), '', now, u.email, now, u.email, 'UPCOMING'
+          it.sortOrder === '' ? '' : Number(it.sortOrder), '', now, u.email, now, u.email, it.recruitMode || 'UPCOMING'
         ]);
       }
     }
@@ -318,12 +346,12 @@ function importPrograms(rows, mode, dryRun, fileName, defaultStatus) {
     bumpDataVersion_(ss);
     var impSh = ss.getSheetByName('ImportLog');
     if (impSh) {
-      impSh.appendRow([now, u.email, safeCell_(fileName || 'upload.csv'), rows.length, successCount, failCount, mode + '/' + fallbackStatus]);
+      impSh.appendRow([now, u.email, safeCell_(fileName || 'upload.csv'), rows.length, successCount, failCount, importMode + '/' + fallbackStatus + '/중복제외:' + dupSkippedCount]);
     }
-    logAudit_(u.email, 'IMPORT', '', '성공 ' + successCount + '건 / 제외 ' + skippedCount + '건 / 실패 ' + failCount + '건');
+    logAudit_(u.email, 'IMPORT', '', '신규 ' + successCount + '건 / 중복제외 ' + dupSkippedCount + '건 / 안내제외 ' + skippedCount + '건 / 실패 ' + failCount + '건');
   }
 
-  return { dryRun: !!dryRun, total: rows.length, success: successCount, skipped: skippedCount, fail: failCount, results: results };
+  return { dryRun: !!dryRun, total: rows.length, success: successCount, dupSkipped: dupSkippedCount, skipped: skippedCount, fail: failCount, results: results };
 }
 
 function exportPrograms(filter) {

@@ -202,24 +202,65 @@ function normalizeToPublicProgram(rawObj, seqNum) {
   };
 }
 
-function upsertLocalList(newItems) {
+function normProgramKey(name, teamName) {
+  const n = String(name || '').replace(/\s+/g, '').toLowerCase();
+  const t = String(teamName || '').replace(/\s+/g, '').toLowerCase();
+  return `${n}||${t}`;
+}
+
+function readCachedServerPrograms() {
+  try {
+    const raw = localStorage.getItem('awl.programs.v1');
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed && parsed.programs) ? parsed.programs : [];
+  } catch {
+    return [];
+  }
+}
+
+function upsertLocalList(newItems, { skipDuplicates = true } = {}) {
   const existing = loadLocalPrograms();
-  let nextSeq = existing.length + 1;
+  let maxNum = 0;
+  for (const x of existing) {
+    const m = /^L27-(\d+)$/.exec(String(x.id || ''));
+    if (m && Number(m[1]) > maxNum) maxNum = Number(m[1]);
+  }
+  let nextSeq = maxNum + 1;
   let added = 0;
   let updated = 0;
+  let skippedDup = 0;
+
+  const existingKeys = new Set();
+  for (const x of existing) existingKeys.add(normProgramKey(x.name, x.teamName));
+  if (skipDuplicates) {
+    for (const sp of readCachedServerPrograms()) {
+      existingKeys.add(normProgramKey(sp.name, sp.teamName || sp.team));
+    }
+  }
 
   for (const raw of newItems) {
-    const idx = existing.findIndex(x => x.name === raw.name && x.teamName === raw.teamName);
-    if (idx >= 0) {
-      existing[idx] = { ...raw, id: existing[idx].id };
-      updated++;
-    } else {
+    const key = normProgramKey(raw.name, raw.teamName);
+    if (skipDuplicates) {
+      if (existingKeys.has(key)) {
+        skippedDup++;
+        continue;
+      }
+      existingKeys.add(key);
       existing.push({ ...raw, id: `L27-${String(nextSeq++).padStart(4, '0')}` });
       added++;
+    } else {
+      const idx = existing.findIndex(x => normProgramKey(x.name, x.teamName) === key);
+      if (idx >= 0) {
+        existing[idx] = { ...raw, id: existing[idx].id };
+        updated++;
+      } else {
+        existing.push({ ...raw, id: `L27-${String(nextSeq++).padStart(4, '0')}` });
+        added++;
+      }
     }
   }
   saveLocalPrograms(existing);
-  return { added, updated, total: existing.length };
+  return { added, updated, skippedDup, total: existing.length };
 }
 
 const LIFE_LABEL_BY_CODE = {
@@ -470,14 +511,14 @@ function bindCsvUpload() {
         return;
       }
 
-      const stat = upsertLocalList(items);
+      const stat = upsertLocalList(items, { skipDuplicates: true });
       renderLocalList();
-      showToast(`CSV 자동 등록 완료! 신규 ${stat.added}건 · 업데이트 ${stat.updated}건`, 'success');
+      showToast(`CSV 등록 완료! 신규 ${stat.added}건 추가 · 기존 중복 ${stat.skippedDup}건 제외`, 'success');
       out.innerHTML = `
         <div class="callout" style="margin-top:var(--space-4)">
           <svg aria-hidden="true"><use href="assets/img/icons.svg#i-check-circle"></use></svg>
           <div>
-            <strong>${items.length}개 프로그램이 자동 등록되었어요!</strong> (신규 ${stat.added}건, 덮어쓰기 ${stat.updated}건, 안내·예시 제외 ${skipped}건)<br>
+            <strong>신규 ${stat.added}개 프로그램만 새로 적용되었어요!</strong> (기존 중복 제외 ${stat.skippedDup}건, 안내·예시 제외 ${skipped}건 · 현재 총 ${stat.total}건)<br>
             <a href="programs.html" style="font-weight:700">지금 바로 홈페이지 목록에서 확인하기 →</a>
           </div>
         </div>
@@ -507,7 +548,7 @@ function bindManualForm() {
     const obj = {};
     fd.forEach((v, k) => { obj[k] = String(v); });
     const item = normalizeToPublicProgram(obj, 1);
-    const stat = upsertLocalList([item]);
+    const stat = upsertLocalList([item], { skipDuplicates: false });
     form.reset();
     renderLocalList();
     showToast(`‘${item.name}’ 프로그램이 등록되었어요! (총 ${stat.total}개)`, 'success');
@@ -522,10 +563,11 @@ function bindListTools() {
       const s = String(v == null ? '' : v);
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = ['생애주기,프로그램명,내용,대상,정원,기간,사업팀명,문의'];
+    const rmLabel = { UPCOMING: '모집예정', OPEN: '모집중', ALWAYS: '상시모집', CLOSED: '모집완료' };
+    const lines = ['생애주기,프로그램명,내용,대상,정원,기간,사업팀명,문의,모집상태'];
     for (const p of list) {
       lines.push([
-        p.lifecycleRaw || p.lifecycle.join('·'),
+        displayLifeLabel(p),
         p.name,
         p.content,
         p.target,
@@ -533,6 +575,7 @@ function bindListTools() {
         p.schedule || p.periodText || '상시',
         p.teamName,
         p.contactPhone,
+        rmLabel[p.recruitMode || p.displayStatus] || '모집예정',
       ].map(escCsv).join(','));
     }
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });

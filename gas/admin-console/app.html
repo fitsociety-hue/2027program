@@ -468,7 +468,7 @@
             : '<p style="color:var(--gray-600)">아직 접수된 문의·신청 내역이 없어요.</p>') +
         '</div>' +
         '<div class="card">' +
-          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">' + progTitle + '</h2><span style="font-size:13px;color:var(--gray-600)">모집상태(상시모집·모집예정·모집완료) 즉시 변경 가능</span></div>' +
+          '<div class="page-bar" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px">' + progTitle + '</h2><span style="font-size:13px;color:var(--gray-600)">모집상태(모집중·모집예정·상시모집·모집완료) 즉시 변경 가능</span></div>' +
           (myProgs.length
             ? '<div class="table-wrap"><table><thead><tr><th>모집상태</th><th>프로그램명</th><th>사업팀</th><th>문의전화</th><th>일정</th><th>관리</th></tr></thead><tbody>' +
               myProgs.map(function (p) {
@@ -485,12 +485,18 @@
                 '</tr>';
               }).join('') +
               '</tbody></table></div>'
-            : '<p style="color:var(--gray-600)">관리 가능한 프로그램이 없습니다. 우측 상단 [+ 새 프로그램 추가]로 등록하거나 내 정보에서 사업팀명·직통전화번호를 확인해 주세요.</p>') +
+            : '<div style="padding:16px;background:var(--blue-50);border-radius:12px;color:var(--gray-700);line-height:1.6">' +
+              '<strong>스프레드시트에 아직 등록된 프로그램이 없습니다.</strong><br>' +
+              '웹페이지 상단 <code>프로그램 등록·CSV</code>에서 올린 파일은 해당 브라우저에만 임시 저장됩니다. 아래 버튼으로 CSV 파일을 올려주시면 <strong>대시보드·프로그램 관리·모든 이용자 화면</strong>에 영구 반영됩니다.' +
+              '<div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn--primary btn--sm" id="dash-go-csv">📥 CSV 일괄 등록하러 가기</button></div>' +
+              '</div>') +
         '</div>';
 
       document.getElementById('dash-new-prog').addEventListener('click', function () { openProgramModal({}, renderDashboard); });
       document.getElementById('dash-go-profile').addEventListener('click', function () { state.page = 'profile'; renderShell(); });
       document.getElementById('dash-refresh').addEventListener('click', renderDashboard);
+      var dashGoCsv = document.getElementById('dash-go-csv');
+      if (dashGoCsv) dashGoCsv.addEventListener('click', function () { state.page = 'csv'; renderShell(); });
       bindRecruitModeSelects(view);
       view.querySelectorAll('[data-dash-app]').forEach(function (b) {
         b.addEventListener('click', function () { openAppModal(b.dataset.dashApp, renderDashboard); });
@@ -537,8 +543,11 @@
         '</div>' +
         '<div class="btn-row" id="bulk-bar" style="margin-bottom:10px;padding:8px 12px;background:var(--blue-50);border-radius:10px;display:none">' +
           '<strong id="bulk-cnt" style="font-size:13px">0개 선택</strong>' +
-          '<select class="select" id="bulk-rm-sel" style="max-width:140px;min-height:32px;padding:4px 8px"><option value="UPCOMING">모집예정</option><option value="OPEN">모집중</option><option value="ALWAYS">상시모집</option><option value="CLOSED">모집완료</option></select>' +
-          '<button type="button" class="btn btn--primary btn--sm" id="bulk-rm-apply">선택 모집상태 일괄 변경</button>' +
+          '<button type="button" class="btn btn--sm btn--primary" data-bulk-quick="OPEN">모집중으로 변경</button>' +
+          '<button type="button" class="btn btn--sm" data-bulk-quick="UPCOMING">모집예정으로 변경</button>' +
+          '<button type="button" class="btn btn--sm" data-bulk-quick="ALWAYS">상시모집으로 변경</button>' +
+          '<select class="select" id="bulk-rm-sel" style="max-width:120px;min-height:32px;padding:4px 8px"><option value="UPCOMING">모집예정</option><option value="OPEN">모집중</option><option value="ALWAYS">상시모집</option><option value="CLOSED">모집완료</option></select>' +
+          '<button type="button" class="btn btn--sm" id="bulk-rm-apply">일괄 적용</button>' +
         '</div>' +
         '<div id="prog-table" class="table-wrap">불러오는 중…</div>' +
       '</div>';
@@ -643,10 +652,17 @@
     function loadFromServer() {
       var stVal = document.getElementById('prog-st').value;
       currentStatusParam = stVal === 'DELETED' ? 'DELETED' : '';
+      var tbl = document.getElementById('prog-table');
+      if (tbl) tbl.innerHTML = '<div style="padding:20px;color:var(--gray-600)">프로그램 목록을 불러오는 중…</div>';
       call('listPrograms', { status: currentStatusParam }).then(function (list) {
         cachedList = list || [];
         renderFiltered();
-      }).catch(function (e) { toast(e.message, true); });
+      }).catch(function (e) {
+        toast(e.message, true);
+        if (tbl) tbl.innerHTML = '<div style="padding:20px;color:var(--danger-600)">불러오기 오류: ' + esc(e.message) + ' <button type="button" class="btn btn--sm" id="retry-progs-btn">다시 시도</button></div>';
+        var rb = document.getElementById('retry-progs-btn');
+        if (rb) rb.addEventListener('click', loadFromServer);
+      });
     }
 
     document.getElementById('prog-q').addEventListener('input', renderFiltered);
@@ -659,15 +675,20 @@
       else renderFiltered();
     });
 
-    document.getElementById('bulk-rm-apply').addEventListener('click', function () {
+    function runBulkRecruit(mode) {
       var ids = [];
       view.querySelectorAll('input[data-row-chk]:checked').forEach(function (c) { ids.push(c.dataset.rowChk); });
       if (!ids.length) return;
-      var mode = document.getElementById('bulk-rm-sel').value;
       call('bulkSetRecruitMode', ids, mode).then(function (r) {
         toast(r.updated + '개 프로그램 모집 상태를 일괄 변경했어요.');
         loadFromServer();
       }).catch(function (e) { toast(e.message, true); });
+    }
+    document.getElementById('bulk-rm-apply').addEventListener('click', function () {
+      runBulkRecruit(document.getElementById('bulk-rm-sel').value);
+    });
+    view.querySelectorAll('[data-bulk-quick]').forEach(function (btn) {
+      btn.addEventListener('click', function () { runBulkRecruit(btn.dataset.bulkQuick); });
     });
 
     document.getElementById('new-prog-btn').addEventListener('click', function () { openProgramModal({}, loadFromServer); });
@@ -846,7 +867,7 @@
         '<input type="file" id="csv-file" accept=".csv,text/csv">' +
       '</div>' +
       '<div class="btn-row" style="margin:12px 0">' +
-        '<select class="select" id="csv-mode" style="max-width:250px"><option value="upsert">프로그램명·팀 일치 시 덮어쓰기(중복방지)</option><option value="append">신규로 모두 추가</option></select>' +
+        '<select class="select" id="csv-mode" style="max-width:280px"><option value="new_only" selected>중복 제외 · 신규 프로그램만 추가 (권장)</option><option value="upsert">프로그램명·팀 일치 시 덮어쓰기</option><option value="append">중복 여부 무관 모두 추가</option></select>' +
         '<select class="select" id="csv-status" style="max-width:200px"><option value="PUBLISHED">바로 게시(홈페이지 노출)</option><option value="DRAFT">임시저장(검토 후 게시)</option></select>' +
         '<label style="display:inline-flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="csv-auto" checked> 파일 올리면 자동 등록</label>' +
         '<button type="button" class="btn" id="csv-dry-btn" disabled>검증 미리보기</button>' +
@@ -939,14 +960,20 @@
       var defStatus = document.getElementById('csv-status').value;
       call('importPrograms', parsedRows, mode, dryRun, currentFileName, defStatus)
         .then(function (r) {
-          toast((dryRun ? '검증 완료: ' : '자동 등록 완료: ') + '등록 ' + r.success + '건 / 제외 ' + (r.skipped || 0) + '건 / 실패 ' + r.fail + '건');
+          var dupN = r.dupSkipped || 0;
+          toast((dryRun ? '검증 완료: ' : '등록 완료: ') + '신규 ' + r.success + '건 / 중복제외 ' + dupN + '건 / 실패 ' + r.fail + '건');
           document.getElementById('csv-out').innerHTML =
-            '<p><strong>총 ' + r.total + '행</strong> · ' + (dryRun ? '등록 가능 ' : '등록 완료 ') + '<strong style="color:var(--success-600)">' + r.success + '건</strong> · 안내/예시 제외 ' + (r.skipped || 0) + '건 · 실패 <strong style="color:var(--danger-600)">' + r.fail + '건</strong></p>' +
+            '<div class="btn-row" style="justify-content:space-between;margin:10px 0">' +
+              '<p style="margin:0"><strong>총 ' + r.total + '행</strong> · ' + (dryRun ? '신규 등록 예정 ' : '신규 등록 완료 ') + '<strong style="color:var(--success-600)">' + r.success + '건</strong> · 기존 중복 제외 <strong style="color:var(--blue-700)">' + dupN + '건</strong> · 안내/예시 제외 ' + (r.skipped || 0) + '건 · 실패 <strong style="color:var(--danger-600)">' + r.fail + '건</strong></p>' +
+              (!dryRun ? '<button type="button" class="btn btn--primary btn--sm" id="csv-go-progs">📋 프로그램 관리에서 바로 보기</button>' : '') +
+            '</div>' +
             '<div class="table-wrap"><table><thead><tr><th>행</th><th>결과</th><th>프로그램명</th><th>생애주기</th><th>사업팀</th><th>비고</th></tr></thead><tbody>' +
             r.results.map(function (x) {
-              var icon = x.skipped ? '⏭️' : (x.ok ? '✅' : '❌');
+              var icon = x.duplicate ? '🔁' : (x.skipped ? '⏭️' : (x.ok ? '✅' : '❌'));
               return '<tr><td>' + x.rowIndex + '</td><td>' + icon + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.lifecycle || '-') + '</td><td>' + esc(x.team || '-') + '</td><td>' + esc((x.errors || []).join(', ')) + '</td></tr>';
             }).join('') + '</tbody></table></div>';
+          var gp = document.getElementById('csv-go-progs');
+          if (gp) gp.addEventListener('click', function () { state.page = 'programs'; renderShell(); });
         }).catch(function (e) { toast(e.message, true); });
     }
     document.getElementById('csv-dry-btn').addEventListener('click', function () { runImport(true); });
