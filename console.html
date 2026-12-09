@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://api.github.com; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>어울림 관리 콘솔 · 강동어울림복지관 2027</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#152C52">
@@ -70,7 +70,10 @@
     .field { display: grid; gap: 5px; margin-bottom: 12px; }
     .field label { font-size: 13px; font-weight: 700; color: var(--gray-900); }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 720px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .input, .select, .textarea { font-size: 16px; }
+    }
 
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { padding: 10px 8px; border-bottom: 1px solid var(--gray-100); text-align: left; vertical-align: middle; }

@@ -1,5 +1,5 @@
 /**
- * programs.js — 프로그램 찾기 (목록 · 필터 · 검색 · 바텀시트 · URL 동기화)
+ * programs.js — 프로그램 찾기 (목록 · 모바일 원탭 카테고리/사업팀 드로어 · 바텀시트 · URL 동기화)
  */
 import { CONFIG } from '../config.js';
 import { getMeta, getPrograms } from '../api.js';
@@ -9,6 +9,7 @@ import {
   syncFiltersToUrl,
   filterAndSortPrograms,
   countActiveFilters,
+  resolveTeamName,
 } from '../store.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import { renderProgramCard, renderSkeletonCards } from '../components/card.js';
@@ -23,6 +24,7 @@ let filters = readFiltersFromUrl();
 let draftFilters = { ...filters };
 let sheetCtrl = null;
 let debounceTimer = null;
+let openMobileDrawer = ''; // '' | 'life' | 'team'
 
 const STATUS_OPTIONS = [
   { code: 'OPEN', label: '모집중' },
@@ -30,26 +32,93 @@ const STATUS_OPTIONS = [
   { code: 'ALWAYS', label: '상시모집' },
 ];
 
+function getSelectedTeamName(teamVal) {
+  return resolveTeamName(teamVal, meta);
+}
+
+function getSelectedLifeLabel(lifeVal) {
+  if (!lifeVal || !meta || !Array.isArray(meta.lifecycles)) return '';
+  const hit = meta.lifecycles.find(l => l.code === lifeVal);
+  return hit ? (hit.shortLabel || hit.label) : lifeVal;
+}
+
 function renderFilterGroups(container, state, prefix) {
   if (!container || !meta) return;
-  const teamHit = (meta.teams || []).find(t => t.id === state.team || t.name === state.team);
-  const selectedTeamName = teamHit ? teamHit.name : state.team;
+  const selectedTeamName = getSelectedTeamName(state.team);
   container.innerHTML = `
-    <div class="filter-group">
+    <div class="filter-group" data-filter-section="status">
       <div class="filter-group__title">모집 상태</div>
       <div class="chip-list">${renderChoiceChips(STATUS_OPTIONS, state.status, `${prefix}-status`)}</div>
     </div>
 
-    <div class="filter-group">
+    <div class="filter-group" data-filter-section="life">
       <div class="filter-group__title">카테고리</div>
       <div class="chip-list">${renderChoiceChips(meta.lifecycles || [], state.life, `${prefix}-life`)}</div>
     </div>
 
-    <div class="filter-group">
+    <div class="filter-group" data-filter-section="team">
       <div class="filter-group__title">사업팀</div>
-      <div class="chip-list">${renderChoiceChips((meta.teams || []).map(t => ({ ...t, code: t.name })), selectedTeamName, `${prefix}-team`)}</div>
+      <div class="chip-list">${renderChoiceChips((meta.teams || []).map(t => ({ ...t, code: t.name, shortName: t.name })), selectedTeamName, `${prefix}-team`)}</div>
     </div>
   `;
+}
+
+function renderMobileDrawers() {
+  const lifeDrawer = document.getElementById('mobile-life-drawer');
+  const teamDrawer = document.getElementById('mobile-team-drawer');
+  const lifeBtn = document.getElementById('mobile-life-toggle');
+  const teamBtn = document.getElementById('mobile-team-toggle');
+  const lifeLabelEl = document.getElementById('mobile-life-label');
+  const teamLabelEl = document.getElementById('mobile-team-label');
+
+  const selectedLifeLabel = getSelectedLifeLabel(filters.life);
+  const selectedTeamName = getSelectedTeamName(filters.team);
+
+  if (lifeLabelEl) lifeLabelEl.textContent = selectedLifeLabel || '카테고리별';
+  if (teamLabelEl) teamLabelEl.textContent = selectedTeamName || '사업팀별';
+
+  if (lifeBtn) {
+    lifeBtn.dataset.active = filters.life ? 'true' : 'false';
+    lifeBtn.setAttribute('aria-expanded', openMobileDrawer === 'life' ? 'true' : 'false');
+  }
+  if (teamBtn) {
+    teamBtn.dataset.active = selectedTeamName ? 'true' : 'false';
+    teamBtn.setAttribute('aria-expanded', openMobileDrawer === 'team' ? 'true' : 'false');
+  }
+
+  if (lifeDrawer && meta) {
+    lifeDrawer.hidden = openMobileDrawer !== 'life';
+    const items = [{ code: '', label: '전체 카테고리' }, ...(meta.lifecycles || [])];
+    lifeDrawer.innerHTML = `
+      <div class="mobile-drawer__grid">
+        ${items.map(it => {
+          const active = String(filters.life || '') === String(it.code || '');
+          return `
+            <button type="button" class="chip mobile-drawer__opt" data-quick-life="${escapeHtml(it.code)}" aria-pressed="${active ? 'true' : 'false'}">
+              <span>${escapeHtml(it.shortLabel || it.label)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  if (teamDrawer && meta) {
+    teamDrawer.hidden = openMobileDrawer !== 'team';
+    const items = [{ name: '', label: '전체 사업팀' }, ...(meta.teams || []).map(t => ({ name: t.name, label: t.name }))];
+    teamDrawer.innerHTML = `
+      <div class="mobile-drawer__grid">
+        ${items.map(it => {
+          const active = String(selectedTeamName || '') === String(it.name || '');
+          return `
+            <button type="button" class="chip mobile-drawer__opt" data-quick-team="${escapeHtml(it.name)}" aria-pressed="${active ? 'true' : 'false'}">
+              <span>${escapeHtml(it.label)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
 }
 
 function updateMobileBar() {
@@ -60,8 +129,10 @@ function updateMobileBar() {
     badge.hidden = count === 0;
   }
   document.querySelectorAll('[data-mobile-status]').forEach(btn => {
-    btn.setAttribute('aria-pressed', filters.status === btn.dataset.mobileStatus ? 'true' : 'false');
+    const val = btn.dataset.mobileStatus || '';
+    btn.setAttribute('aria-pressed', filters.status === val ? 'true' : 'false');
   });
+  renderMobileDrawers();
 }
 
 function updateSheetPreviewCount() {
@@ -106,18 +177,32 @@ function renderResults() {
   }
 
   if (!matched.length) {
-    const phone = (meta && meta.org && meta.org.phone) || CONFIG.ORG_PHONE;
+    const selectedTeamName = getSelectedTeamName(filters.team);
+    const teamObj = selectedTeamName && meta && Array.isArray(meta.teams)
+      ? meta.teams.find(t => t.name === selectedTeamName)
+      : null;
+    const phone = (teamObj && teamObj.phone) || (meta && meta.org && meta.org.phone) || CONFIG.ORG_PHONE;
+    const hasAnyFilters = countActiveFilters(filters) > 0 || Boolean(filters.q);
+    const isCatalogEmpty = allPrograms.length === 0;
+
+    const emptyTitle = isCatalogEmpty
+      ? '등록된 프로그램을 준비하고 있어요'
+      : '조건에 맞는 프로그램이 없어요';
+    const emptyDesc = isCatalogEmpty
+      ? `${selectedTeamName ? `${selectedTeamName}의 ` : ''}2027년 프로그램 안내가 곧 게시될 예정이에요. 전화로 문의하시면 바로 안내해 드려요.`
+      : '선택한 조건을 조금 줄이시거나 담당 부서에 전화로 편하게 문의해 보세요.';
+
     grid.className = '';
     grid.innerHTML = `
       <div class="state-box">
         <img src="assets/img/illust/empty.svg" alt="" width="192" height="144">
-        <div class="state-box__title">조건에 맞는 프로그램이 없어요</div>
-        <p>${safeKoreanHtml('선택한 조건을 조금 줄이시거나 복지관에 전화로 문의해 보세요.')}</p>
+        <div class="state-box__title">${escapeHtml(emptyTitle)}</div>
+        <p>${safeKoreanHtml(emptyDesc)}</p>
         <div class="btn-row">
-          <button type="button" class="btn btn--primary" data-reset-filters>필터 초기화</button>
+          ${hasAnyFilters ? '<button type="button" class="btn btn--primary" data-reset-filters>필터 초기화</button>' : ''}
           <a class="btn btn--tel" href="${telHref(phone)}">
             <svg aria-hidden="true"><use href="assets/img/icons.svg#i-phone"></use></svg>
-            ${escapeHtml(phone)} 전화하기
+            ${escapeHtml(teamObj ? `${teamObj.name} ${phone}` : `${phone} 전화하기`)}
           </a>
         </div>
       </div>
@@ -216,7 +301,53 @@ function bindEvents() {
     });
   }
 
-  // 모바일 바 & 바텀시트
+  // 모바일 원탭 카테고리 / 사업팀 인라인 드로어
+  const lifeToggle = document.getElementById('mobile-life-toggle');
+  const teamToggle = document.getElementById('mobile-team-toggle');
+  const lifeDrawer = document.getElementById('mobile-life-drawer');
+  const teamDrawer = document.getElementById('mobile-team-drawer');
+
+  if (lifeToggle) {
+    lifeToggle.addEventListener('click', () => {
+      openMobileDrawer = openMobileDrawer === 'life' ? '' : 'life';
+      renderMobileDrawers();
+    });
+  }
+  if (teamToggle) {
+    teamToggle.addEventListener('click', () => {
+      openMobileDrawer = openMobileDrawer === 'team' ? '' : 'team';
+      renderMobileDrawers();
+    });
+  }
+  if (lifeDrawer) {
+    lifeDrawer.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-quick-life]');
+      if (!btn) return;
+      const code = btn.dataset.quickLife || '';
+      openMobileDrawer = '';
+      applyFilters({ life: code && filters.life === code ? '' : code });
+    });
+  }
+  if (teamDrawer) {
+    teamDrawer.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-quick-team]');
+      if (!btn) return;
+      const team = btn.dataset.quickTeam || '';
+      const curTeam = getSelectedTeamName(filters.team);
+      openMobileDrawer = '';
+      applyFilters({ team: team && curTeam === team ? '' : team });
+    });
+  }
+
+  // 모바일 모집상태 탭 (전체 / 모집중 / 모집예정 / 상시모집)
+  document.querySelectorAll('[data-mobile-status]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.mobileStatus || '';
+      applyFilters({ status: val ? (filters.status === val ? '' : val) : '' });
+    });
+  });
+
+  // 모바일 상세 필터 바텀시트
   const sheetEl = document.getElementById('filter-sheet');
   const sheetBody = document.getElementById('sheet-filter-body');
   if (sheetEl) sheetCtrl = createBottomSheet(sheetEl);
@@ -224,27 +355,14 @@ function bindEvents() {
   const openSheetBtn = document.getElementById('open-filter-sheet');
   if (openSheetBtn && sheetCtrl && sheetBody) {
     openSheetBtn.addEventListener('click', () => {
+      openMobileDrawer = '';
+      renderMobileDrawers();
       draftFilters = { ...filters };
       renderFilterGroups(sheetBody, draftFilters, 'sheet');
       updateSheetPreviewCount();
       sheetCtrl.open(openSheetBtn);
     });
   }
-
-  document.querySelectorAll('[data-mobile-status]').forEach(btn => {
-    btn.addEventListener('click', () => applyFilters(toggleFilterValue(filters, 'status', btn.dataset.mobileStatus)));
-  });
-
-  // 빠른 칩(생애주기/팀/대상) 클릭 시 바텀시트 열기
-  document.querySelectorAll('[data-open-sheet]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (!sheetCtrl || !sheetBody) return;
-      draftFilters = { ...filters };
-      renderFilterGroups(sheetBody, draftFilters, 'sheet');
-      updateSheetPreviewCount();
-      sheetCtrl.open(btn);
-    });
-  });
 
   if (sheetBody) {
     sheetBody.addEventListener('click', (e) => {
@@ -284,6 +402,7 @@ function bindEvents() {
       return;
     }
     if (e.target.closest('[data-reset-filters]')) {
+      openMobileDrawer = '';
       applyFilters({ ...DEFAULT_FILTERS, sort: filters.sort });
     }
   });
@@ -291,6 +410,7 @@ function bindEvents() {
   // 뒤로가기/앞으로가기
   window.addEventListener('popstate', () => {
     filters = readFiltersFromUrl();
+    openMobileDrawer = '';
     renderResults();
   });
 }

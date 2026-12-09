@@ -3,6 +3,7 @@
  */
 import { CONFIG } from '../config.js';
 import { getMeta, getPrograms } from '../api.js';
+import { resolveTeamName } from '../store.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import { renderProgramCard, renderSkeletonCards } from '../components/card.js';
 import { escapeHtml, safeKoreanHtml } from '../utils/korean.js';
@@ -32,7 +33,7 @@ function renderTeams(meta, programs) {
   const counts = {};
   if (Array.isArray(programs)) {
     for (const p of programs) {
-      const tn = String(p.teamName || p.team || '').trim();
+      const tn = resolveTeamName(p.teamName || p.team, meta);
       if (tn) counts[tn] = (counts[tn] || 0) + 1;
     }
   }

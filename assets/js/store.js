@@ -114,15 +114,33 @@ const LIFE_EQUIV = {
   FAMILY:        ['FAMILY', 'ALL_AGE'],
 };
 
+/** 사업팀 ID·약칭·정식명칭을 모두 표준 팀명으로 정규화 */
+const TEAM_ALIAS_MAP = {
+  T01: '건강문화팀', '건강문화': '건강문화팀', '건강문화팀': '건강문화팀',
+  T02: '성장지원팀', '성장지원': '성장지원팀', '성장지원팀': '성장지원팀',
+  T03: '맞춤지원팀', '맞춤지원': '맞춤지원팀', '맞춤지원팀': '맞춤지원팀',
+  T04: '지역연계팀', '지역연계': '지역연계팀', '지역연계팀': '지역연계팀',
+  T05: '전략기획팀', '전략기획': '전략기획팀', '전략기획팀': '전략기획팀',
+  T06: '미래경영팀', '미래경영': '미래경영팀', '미래경영팀': '미래경영팀',
+};
+
+export function resolveTeamName(raw, meta = null) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const compact = s.replace(/\s+/g, '');
+  if (TEAM_ALIAS_MAP[compact.toUpperCase()]) return TEAM_ALIAS_MAP[compact.toUpperCase()];
+  if (TEAM_ALIAS_MAP[compact]) return TEAM_ALIAS_MAP[compact];
+  if (meta && Array.isArray(meta.teams)) {
+    const hit = meta.teams.find(t => t.id === s || t.name === s || t.shortName === s);
+    if (hit && hit.name) return hit.name;
+  }
+  return s;
+}
+
 /** 프로그램 목록 필터링 + 정렬 */
 export function filterAndSortPrograms(programs, filters, meta = null) {
   const list = Array.isArray(programs) ? programs : [];
-  // 팀 필터는 ID(T01 등)가 들어와도 실제 팀명(예: 건강문화팀)으로 해석해 p.teamName과 정확히 비교
-  let filterTeamName = String(filters.team || '').trim();
-  if (filterTeamName && meta && Array.isArray(meta.teams)) {
-    const hit = meta.teams.find(t => t.id === filterTeamName || t.name === filterTeamName);
-    if (hit && hit.name) filterTeamName = hit.name;
-  }
+  const filterTeamName = resolveTeamName(filters.team, meta);
 
   const filtered = list.filter(p => {
     if (filters.life) {
@@ -131,7 +149,7 @@ export function filterAndSortPrograms(programs, filters, meta = null) {
       if (!lifeArr.some(code => accepted.includes(code))) return false;
     }
     if (filterTeamName) {
-      const pName = String(p.teamName || p.team || '').trim();
+      const pName = resolveTeamName(p.teamName || p.team, meta);
       if (pName !== filterTeamName) return false;
     }
     if (filters.target) {

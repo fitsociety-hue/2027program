@@ -84,7 +84,7 @@
     <!-- 검색창 -->
     <form id="catalog-search-form" class="search-bar" role="search" aria-label="프로그램 검색">
       <label for="catalog-search" class="sr-only">프로그램 이름, 내용, 대상 검색</label>
-      <input id="catalog-search" class="search-bar__input" type="search" placeholder="프로그램명, 대상, 팀명, 초성(예: ㅁㅅ)으로 검색" autocomplete="off">
+      <input id="catalog-search" class="search-bar__input" type="search" placeholder="프로그램명, 대상, 팀명, 초성 검색" autocomplete="off">
       <button type="button" id="search-clear-btn" class="search-bar__clear" aria-label="검색어 지우기" hidden>
         <svg class="icon" aria-hidden="true"><use href="assets/img/icons.svg#i-close"></use></svg>
       </button>
@@ -94,27 +94,33 @@
       </button>
     </form>
 
-    <!-- 모바일 필터 바 -->
-    <div class="mobile-filter-bar mt-4" role="region" aria-label="모바일 필터">
-      <button type="button" class="chip" id="open-filter-sheet">
-        <svg aria-hidden="true"><use href="assets/img/icons.svg#i-filter"></use></svg>
-        <span>필터</span>
-        <span class="chip__count" id="mobile-filter-count" hidden>0</span>
-      </button>
-      <button type="button" class="chip" data-mobile-status="OPEN" aria-pressed="false">
-        <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
-        <span>모집중</span>
-      </button>
-      <button type="button" class="chip" data-mobile-status="UPCOMING" aria-pressed="false">
-        <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
-        <span>모집예정</span>
-      </button>
-      <button type="button" class="chip" data-mobile-status="ALWAYS" aria-pressed="false">
-        <svg class="chip__check" aria-hidden="true"><use href="assets/img/icons.svg#i-check"></use></svg>
-        <span>상시모집</span>
-      </button>
-      <button type="button" class="chip" data-open-sheet>카테고리</button>
-      <button type="button" class="chip" data-open-sheet>사업팀</button>
+    <!-- 모바일 필터 영역 (잘림 없이 카테고리·사업팀·모집상태 즉시 선택) -->
+    <div class="mobile-filter-wrap mt-4" role="region" aria-label="모바일 빠른 필터">
+      <div class="mobile-quick-row">
+        <button type="button" class="chip mobile-drawer-btn" id="mobile-life-toggle" aria-expanded="false" aria-controls="mobile-life-drawer">
+          <span class="mobile-drawer-btn__text" id="mobile-life-label">카테고리별</span>
+          <svg class="mobile-drawer-btn__chev" aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg>
+        </button>
+        <button type="button" class="chip mobile-drawer-btn" id="mobile-team-toggle" aria-expanded="false" aria-controls="mobile-team-drawer">
+          <span class="mobile-drawer-btn__text" id="mobile-team-label">사업팀별</span>
+          <svg class="mobile-drawer-btn__chev" aria-hidden="true"><use href="assets/img/icons.svg#i-chevron-right"></use></svg>
+        </button>
+        <button type="button" class="chip mobile-sheet-btn" id="open-filter-sheet">
+          <svg aria-hidden="true"><use href="assets/img/icons.svg#i-filter"></use></svg>
+          <span>필터</span>
+          <span class="chip__count" id="mobile-filter-count" hidden>0</span>
+        </button>
+      </div>
+
+      <div id="mobile-life-drawer" class="mobile-drawer" role="region" aria-label="카테고리 선택" hidden></div>
+      <div id="mobile-team-drawer" class="mobile-drawer" role="region" aria-label="사업팀 선택" hidden></div>
+
+      <div class="mobile-status-row" role="group" aria-label="모집 상태 필터">
+        <button type="button" class="chip mobile-status-chip" data-mobile-status="" aria-pressed="true">전체</button>
+        <button type="button" class="chip mobile-status-chip" data-mobile-status="OPEN" aria-pressed="false">모집중</button>
+        <button type="button" class="chip mobile-status-chip" data-mobile-status="UPCOMING" aria-pressed="false">모집예정</button>
+        <button type="button" class="chip mobile-status-chip" data-mobile-status="ALWAYS" aria-pressed="false">상시모집</button>
+      </div>
     </div>
 
     <div class="catalog-layout mt-4">

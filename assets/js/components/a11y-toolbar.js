@@ -137,6 +137,11 @@ function bindMobileMenu() {
   menuPanel.addEventListener('click', (e) => {
     if (e.target.closest('a')) close();
   });
+
+  document.addEventListener('click', (e) => {
+    if (menuBtn.getAttribute('aria-expanded') !== 'true') return;
+    if (!e.target.closest('.site-header')) close();
+  });
 }
 
 /** 상단 공지 및 푸터 기관 정보/직원 로그인 링크 반영 */

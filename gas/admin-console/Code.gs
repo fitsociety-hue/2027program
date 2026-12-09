@@ -2,6 +2,10 @@
  * Code.gs — 관리 콘솔 진입점 · 시트 자동 설치 · 트리거 · 시트 메뉴 · 대시보드
  */
 function doGet(e) {
+  var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action).trim() : '';
+  if (action === 'meta' || action === 'programs' || action === 'program' || action === 'ping') {
+    return handlePublicGet_(action, (e && e.parameter) || {});
+  }
   var tpl = HtmlService.createTemplateFromFile('index');
   tpl.initialPage = (e && e.parameter && e.parameter.page) || 'dashboard';
   tpl.initialId = (e && e.parameter && e.parameter.id) || '';
@@ -14,15 +18,20 @@ function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
-/** 외부(GitHub Pages console.html) CORS-free text/plain JSON POST 엔드포인트 */
+/** 외부(GitHub Pages 공개 사이트 및 console.html) CORS-free text/plain JSON POST 엔드포인트 */
 function doPost(e) {
   var raw = (e && e.postData && e.postData.contents) || '{}';
   var req;
   try {
     req = JSON.parse(raw);
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: '요청 JSON 형식이 올바르지 않습니다.' }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: false,
+      error: { code: 'VALIDATION', message: '요청 JSON 형식이 올바르지 않습니다.' },
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+  if (req && req.action === 'apply') {
+    return handlePublicApplyPost_(req);
   }
   var outJson = apiDispatch(req.token || '', req.fn || '', JSON.stringify(req.args || []));
   return ContentService.createTextOutput(outJson)

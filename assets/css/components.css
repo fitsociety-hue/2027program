@@ -265,6 +265,11 @@
   user-select: none;
   transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
               background-color var(--dur-fast) var(--ease-out), color var(--dur-fast);
+  max-width: 100%;
+}
+@media (max-width: 25rem) {
+  .btn { padding-inline: var(--space-4); }
+  .btn--lg { padding-inline: var(--space-5); }
 }
 @media (min-width: 64rem) { .btn { min-height: 3rem; } }
 .btn svg { width: 1.25rem; height: 1.25rem; }
@@ -546,6 +551,7 @@
 .state-box .btn-row > .btn { flex: 0 1 auto; }
 
 /* ---------- 바텀시트 / 모달 (native dialog) ---------- */
+html.is-sheet-open, html.is-sheet-open body { overflow: hidden; }
 dialog.sheet {
   padding: 0;
   border: 0;
@@ -857,7 +863,7 @@ body.has-cta .site-footer__inner { padding-bottom: calc(var(--cta-h) + var(--spa
   box-shadow: 0 -6px 24px rgba(29, 62, 117, .08);
 }
 .cta-bar__inner { display: flex; gap: var(--space-3); max-width: 40rem; margin-inline: auto; }
-.cta-bar .btn { flex: 1; min-height: 3.25rem; padding-inline: var(--space-3); }
-.cta-bar .btn--tel { flex: 0 1 9rem; }
-.cta-bar__reason { display: block; font-size: var(--fs-caption); font-weight: 600; }
+.cta-bar .btn { flex: 1; min-width: 0; min-height: 3.25rem; padding-inline: var(--space-3); white-space: normal; }
+.cta-bar .btn--tel { flex: 0 1 8.5rem; white-space: nowrap; }
+.cta-bar__reason { display: block; font-size: var(--fs-caption); font-weight: 600; white-space: normal; line-height: 1.25; }
 @media (min-width: 64rem) { .cta-bar { display: none; } body.has-cta .toast-region { bottom: var(--space-6); } body.has-cta .site-footer__inner { padding-bottom: var(--space-10); } }

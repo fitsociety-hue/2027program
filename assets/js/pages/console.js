@@ -16,6 +16,9 @@ const KEY_LOCAL_DELETED = 'awl.local.deleted.v1';
 const KEY_STAFF_LIST = 'awl.console.staff.v1';
 const KEY_SESSION = 'awl.console.session.v1';
 const KEY_CLOUD_TOKEN = 'awl.console.cloudtoken.v1';
+const KEY_GH_TOKEN = 'awl.console.ghtoken.v1';
+const GH_REPO = 'fitsociety-hue/2027program';
+const GH_PROGRAMS_PATH = 'data/programs.json';
 
 // SHA-256('awl2027:master:admin:1107') — 평문 비밀번호 미보관
 const MASTER_HASH_HEX = '23b55ac08bc349b27dc93bbb49336aa44844354e613d642b5472d0cbf19fce05';
@@ -57,6 +60,7 @@ const state = {
   programs: [],
   cloudOnline: false,
   cloudToken: '',
+  ghConnected: false,
 };
 
 function esc(s) {
@@ -425,7 +429,233 @@ function parseSmartCsv(text) {
 }
 
 /* ==================== 데이터 로드 & 동기화 ==================== */
+async function checkCloudUnifiedStatus() {
+  try {
+    state.ghConnected = Boolean(localStorage.getItem(KEY_GH_TOKEN));
+  } catch { state.ghConnected = false; }
+
+  if (!CONFIG.ADMIN_URL) return false;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const res = await fetch(`${CONFIG.ADMIN_URL}?action=ping`, { redirect: 'follow', signal: ctrl.signal });
+    const txt = await res.text();
+    const json = JSON.parse(txt);
+    if (json && json.ok === true) {
+      state.cloudOnline = true;
+      return true;
+    }
+  } catch { /* ignore */ } finally {
+    clearTimeout(timer);
+  }
+  return state.cloudOnline;
+}
+
+function buildPublicJsonPayload(programs) {
+  const cleanList = (Array.isArray(programs) ? programs : []).map((p, idx) => {
+    const rm = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].includes(p.recruitMode) ? p.recruitMode : (p.displayStatus || 'UPCOMING');
+    const canApply = rm === 'OPEN' || rm === 'ALWAYS';
+    const applyBlockedReason = rm === 'UPCOMING' ? '모집 예정이에요' : (rm === 'CLOSED' ? '모집이 완료되었어요' : '');
+    return {
+      id: p.id || `P27-${String(idx + 1).padStart(4, '0')}`,
+      lifecycle: Array.isArray(p.lifecycle) && p.lifecycle.length ? p.lifecycle : resolveCategoryCodes(p.lifecycleRaw || ''),
+      name: String(p.name || '').trim(),
+      nameShort: String(p.nameShort || '').trim(),
+      summary: String(p.summary || '').trim(),
+      content: String(p.content || '').trim(),
+      easyText: String(p.easyText || '').trim(),
+      target: String(p.target || '').trim(),
+      targetTags: Array.isArray(p.targetTags) ? p.targetTags : [],
+      ageMin: p.ageMin == null || p.ageMin === '' ? null : Number(p.ageMin),
+      ageMax: p.ageMax == null || p.ageMax === '' ? null : Number(p.ageMax),
+      capacity: p.capacity == null || p.capacity === '' ? 0 : p.capacity,
+      periodStart: String(p.periodStart || ''),
+      periodEnd: String(p.periodEnd || ''),
+      periodText: String(p.periodText || p.schedule || ''),
+      schedule: String(p.schedule || p.periodText || ''),
+      recruitStart: String(p.recruitStart || ''),
+      recruitEnd: String(p.recruitEnd || ''),
+      team: TEAM_ID_MAP[p.teamName] || String(p.team || ''),
+      teamName: String(p.teamName || p.team || ''),
+      managerName: String(p.managerName || ''),
+      contactPhone: String(p.contactPhone || CONFIG.ORG_PHONE),
+      contactExt: String(p.contactExt || ''),
+      location: String(p.location || ''),
+      fee: String(p.fee || ''),
+      imageKey: String(p.imageKey || ''),
+      featured: Boolean(p.featured),
+      sortOrder: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : (idx + 1),
+      recruitMode: rm,
+      displayStatus: rm,
+      dday: null,
+      canApply,
+      applyBlockedReason,
+    };
+  });
+  return {
+    version: Date.now(),
+    updatedAt: new Date().toISOString(),
+    programs: cleanList,
+  };
+}
+
+function downloadProgramsJson() {
+  const payload = buildPublicJsonPayload(state.programs);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'programs.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`programs.json (${payload.programs.length}개 프로그램) 파일을 내려받았어요.`);
+}
+
+async function syncAllToGoogleSheets() {
+  if (!state.programs.length) {
+    toast('동기화할 등록 프로그램이 없습니다.', true);
+    return false;
+  }
+  const rows = state.programs.map(p => ({
+    lifecycle: formatLifeLabel(p),
+    name: p.name || '',
+    content: p.content || p.summary || '',
+    easyText: p.easyText || '',
+    target: p.target || '',
+    capacity: p.capacity == null ? '' : String(p.capacity),
+    period: p.schedule || p.periodText || '',
+    teamName: p.teamName || p.team || '',
+    contact: [p.managerName, p.contactPhone].filter(Boolean).join(' '),
+    location: p.location || '',
+    fee: p.fee || '',
+    recruitMode: p.recruitMode || p.displayStatus || 'UPCOMING',
+  }));
+  const res = await tryCloudRpc('importPrograms', [JSON.stringify(rows), 'upsert', false, 'console-sync.json', 'PUBLISHED'], 20000);
+  if (!res) {
+    throw new Error('구글 시트 GAS 웹앱에 아직 최신 통합 코드(ALL_IN_ONE_Code.gs v3.2)가 배포되지 않았습니다.');
+  }
+  clearApiCache();
+  toast(`☁️ 구글 시트 동기화 완료! 스마트폰·전체 기기에 ${state.programs.length}개 프로그램이 반영되었습니다.`);
+  return true;
+}
+
+async function publishToGitHubPages(tokenInput) {
+  const token = String(tokenInput || localStorage.getItem(KEY_GH_TOKEN) || '').trim();
+  if (!token) throw new Error('GitHub 배포 토큰을 입력해 주세요.');
+  const apiUrl = `https://api.github.com/repos/${GH_REPO}/contents/${GH_PROGRAMS_PATH}`;
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+  };
+  let sha = '';
+  const getRes = await fetch(apiUrl, { headers });
+  if (getRes.ok) {
+    const cur = await getRes.json();
+    sha = cur.sha || '';
+  } else if (getRes.status !== 404) {
+    throw new Error(`GitHub 저장소 확인 실패 (HTTP ${getRes.status}): 토큰 권한(Contents: Read & Write)을 확인해 주세요.`);
+  }
+
+  const payload = buildPublicJsonPayload(state.programs);
+  const jsonText = JSON.stringify(payload, null, 2) + '\n';
+  const b64 = btoa(Array.from(new TextEncoder().encode(jsonText), b => String.fromCharCode(b)).join(''));
+  const putBody = {
+    message: `chore(data): publish ${payload.programs.length} programs for mobile & web`,
+    content: b64,
+  };
+  if (sha) putBody.sha = sha;
+
+  const putRes = await fetch(apiUrl, {
+    method: 'PUT',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(putBody),
+  });
+  if (!putRes.ok) {
+    throw new Error(`GitHub 배포 실패 (HTTP ${putRes.status}): 토큰의 Contents 쓰기 권한을 확인해 주세요.`);
+  }
+  try { localStorage.setItem(KEY_GH_TOKEN, token); } catch { /* ignore */ }
+  state.ghConnected = true;
+  clearApiCache();
+  toast(`🚀 모바일·전체 홈페이지 배포 완료! 약 30~60초 뒤 모든 스마트폰에 ${payload.programs.length}개 프로그램이 반영됩니다.`);
+}
+
+function openMobileSyncModal() {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  const savedGh = (() => { try { return localStorage.getItem(KEY_GH_TOKEN) || ''; } catch { return ''; } })();
+  root.innerHTML = `
+    <div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
+      <div class="modal" style="max-width:640px">
+        <div class="page-bar" style="margin-bottom:10px">
+          <h2 id="sync-modal-title" style="margin:0;font-size:20px">📱 스마트폰·전체 이용자 동기화</h2>
+          <button type="button" class="btn btn--sm" id="sync-modal-close">닫기 ✕</button>
+        </div>
+        <p style="margin:0 0 14px;font-size:14px;color:var(--gray-600);line-height:1.6">
+          현재 이 콘솔에 등록된 프로그램은 총 <strong>${state.programs.length}개</strong>입니다.
+          스마트폰과 다른 PC 이용자에게도 동일하게 보이도록 아래 방법 중 하나로 전체 반영하실 수 있습니다.
+        </p>
+
+        <div style="padding:14px;border:1px solid var(--blue-200);background:var(--blue-50);border-radius:12px;margin-bottom:12px">
+          <div style="font-weight:700;color:var(--blue-900);margin-bottom:6px">방법 1 · 구글 스프레드시트 실시간 연동 ${state.cloudOnline ? '<span style="color:var(--success-600)">(● 연결됨)</span>' : '<span style="color:var(--warning-700)">(GAS 코드 업데이트 시 즉시 활성)</span>'}</div>
+          <p style="margin:0 0 10px;font-size:13px;color:var(--gray-800);line-height:1.55">
+            기존 GAS 프로젝트(<code>Code.gs</code>)에 최신 <code>gas/admin-console/ALL_IN_ONE_Code.gs</code>(v3.2)를 붙여넣고 <strong>[배포 관리 → 수정 → 새 버전 → 배포]</strong>하면, 별도 공개 API 없이도 모든 스마트폰과 실시간 동기화됩니다.
+          </p>
+          <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">☁️ 구글 시트(모바일)로 지금 전체 전송</button>
+        </div>
+
+        <div style="padding:14px;border:1px solid var(--gray-200);background:var(--gray-50);border-radius:12px;margin-bottom:12px">
+          <div style="font-weight:700;color:var(--gray-900);margin-bottom:6px">방법 2 · GitHub Pages 정적 데이터 원클릭 배포 (GAS 없이도 모든 스마트폰 0.05초 로딩)</div>
+          <p style="margin:0 0 8px;font-size:13px;color:var(--gray-600);line-height:1.55">
+            GitHub Personal Access Token(<code>fitsociety-hue/2027program</code> Contents 쓰기 권한)을 한 번만 등록하면 버튼 클릭 한 번으로 모든 스마트폰 홈페이지에 즉시 게시됩니다. (토큰은 이 브라우저에만 보관됩니다.)
+          </p>
+          <div class="btn-row">
+            <input id="sync-gh-token" class="input" type="password" placeholder="github_pat_... 또는 ghp_..." value="${esc(savedGh)}" style="flex:1;min-width:200px">
+            <button type="button" class="btn btn--primary btn--sm" id="sync-gh-btn">🚀 GitHub 모바일 즉시 배포</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--gray-100)">
+          <span style="font-size:13px;color:var(--gray-600)">정적 JSON 파일로 직접 저장하기:</span>
+          <button type="button" class="btn btn--sm" id="sync-dl-json">📥 programs.json 내려받기</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { root.innerHTML = ''; };
+  document.getElementById('sync-modal-close').addEventListener('click', close);
+  document.getElementById('sync-dl-json').addEventListener('click', downloadProgramsJson);
+  document.getElementById('sync-gas-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '동기화 중…';
+    try {
+      await syncAllToGoogleSheets();
+      close();
+      renderShell();
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = '☁️ 구글 시트(모바일)로 지금 전체 전송';
+    }
+  });
+  document.getElementById('sync-gh-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const tok = document.getElementById('sync-gh-token').value;
+    btn.disabled = true;
+    btn.textContent = '배포 중…';
+    try {
+      await publishToGitHubPages(tok);
+      close();
+      renderShell();
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = '🚀 GitHub 모바일 즉시 배포';
+    }
+  });
+}
+
 async function refreshAllPrograms() {
+  checkCloudUnifiedStatus().catch(() => {});
   try {
     const res = await getPrograms({ force: false });
     state.programs = Array.isArray(res && res.programs) ? res.programs : [];
@@ -777,7 +1007,7 @@ function renderShell() {
       <aside class="sidebar">
         <div class="sidebar__brand">
           <span>강동어울림 관리 콘솔</span>
-          <span style="font-size:11px;font-weight:500;opacity:.75">v3.1</span>
+          <span style="font-size:11px;font-weight:500;opacity:.75">v3.2</span>
         </div>
         <div class="sidebar__user">
           <strong>${esc(u.name || u.email)}</strong> (${esc(u.position || '직원')})<br>
@@ -787,6 +1017,9 @@ function renderShell() {
           ${nav.map(n => `<button type="button" class="nav-btn${state.page === n.id ? ' is-active' : ''}" data-nav="${n.id}">${n.label}</button>`).join('')}
         </nav>
         <div style="margin-top:auto;display:grid;gap:6px">
+          <button type="button" class="btn btn--sm" id="mobile-sync-open-btn" style="background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.25);color:#fff">
+            ${state.cloudOnline || state.ghConnected ? '☁️ 모바일·전체 동기화' : '📱 모바일·전체 기기 반영'}
+          </button>
           <a class="btn btn--sm" href="index.html">🌐 공개 홈페이지 보기</a>
           <button type="button" class="btn btn--sm" id="logout-btn">🔒 로그아웃 (메인 이동)</button>
         </div>
@@ -803,6 +1036,7 @@ function renderShell() {
     });
   });
 
+  document.getElementById('mobile-sync-open-btn')?.addEventListener('click', openMobileSyncModal);
   document.getElementById('logout-btn').addEventListener('click', () => {
     saveSession(null);
     window.location.href = 'index.html';
@@ -892,6 +1126,7 @@ function renderDashboardView(isSuper, isTeamAdmin) {
       <div class="btn-row">
         <button type="button" class="btn btn--primary" id="dash-add-btn">+ 새 프로그램 등록</button>
         <button type="button" class="btn" id="dash-csv-btn">📥 CSV 일괄 등록</button>
+        <button type="button" class="btn" id="dash-sync-btn">📱 모바일 전체 반영</button>
         <button type="button" class="btn" id="dash-progs-btn">📋 전체 자세히 관리</button>
       </div>
     </div>
@@ -951,6 +1186,7 @@ function renderDashboardView(isSuper, isTeamAdmin) {
 
   document.getElementById('dash-add-btn').addEventListener('click', () => openProgramModal(null, () => renderDashboardView(isSuper, isTeamAdmin)));
   document.getElementById('dash-csv-btn').addEventListener('click', () => { state.page = 'csv'; renderShell(); });
+  document.getElementById('dash-sync-btn')?.addEventListener('click', openMobileSyncModal);
   document.getElementById('dash-progs-btn').addEventListener('click', () => { state.page = 'programs'; renderShell(); });
   document.getElementById('empty-csv-go')?.addEventListener('click', () => { state.page = 'csv'; renderShell(); });
 
@@ -1305,6 +1541,7 @@ function renderCsvView() {
     <div class="page-bar">
       <h1>CSV 자동 일괄 등록</h1>
       <div class="btn-row">
+        <button type="button" class="btn" id="csv-sync-modal-btn">📱 스마트폰·전체 기기 반영</button>
         <a class="btn" href="templates/programs_simple_template.csv" download="강동어울림_2027_프로그램_간편양식.csv">📥 8개 항목 간편 양식 받기</a>
       </div>
     </div>
@@ -1513,6 +1750,7 @@ function renderCsvView() {
     if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
   });
   pasteEl?.addEventListener('input', () => { parsedRows = []; });
+  document.getElementById('csv-sync-modal-btn')?.addEventListener('click', openMobileSyncModal);
   document.getElementById('csv-dry-btn').addEventListener('click', () => executeImport(true));
   document.getElementById('csv-run-btn').addEventListener('click', () => executeImport(false));
 }
