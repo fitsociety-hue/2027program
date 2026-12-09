@@ -75,10 +75,13 @@ export function renderProgramCard(p) {
 
   const hasShort = !!(p.nameShort && p.nameShort.trim() && p.nameShort.trim() !== p.name.trim());
   const period = fmtPeriodShort(p.periodStart, p.periodEnd, p.periodText);
-  const scheduleShort = p.schedule ? p.schedule.split('(')[0].trim() : '';
-  const dateLine = (!scheduleShort || period === scheduleShort || period.includes(scheduleShort))
+  const sched = String(p.schedule || '').trim();
+  const schedHasPeriod = /\d+\s*[~.\-–]\s*\d+\s*월|\d+\s*월|상시|반기|분기|연\s*\d+회|\d+\s*년/.test(sched);
+  const dateLine = !sched
     ? period
-    : (scheduleShort.includes(period) ? scheduleShort : [period, scheduleShort].filter(Boolean).join(' · '));
+    : (schedHasPeriod || !period || period === sched || sched.includes(period))
+      ? sched
+      : [period, sched].filter(Boolean).join(' · ');
   const cap = capacityText(p.capacity);
   const targetLine = [p.target, cap ? `정원 ${cap}` : ''].filter(Boolean).join(' · ');
 

@@ -233,8 +233,11 @@ function validatePin4(rawPin) {
 }
 
 /* ==================== 프로그램 정규화 및 CSV 파서 ==================== */
-function normProgramKey(name, teamName) {
-  return `${String(name || '').replace(/\s+/g, '').toLowerCase()}||${String(teamName || '').replace(/\s+/g, '').toLowerCase()}`;
+function normProgramKey(name, teamName, lifeRawOrArr = '') {
+  const lifeCode = Array.isArray(lifeRawOrArr) && lifeRawOrArr.length
+    ? lifeRawOrArr[0]
+    : resolveCategoryCodes(lifeRawOrArr || '')[0];
+  return `${String(name || '').replace(/\s+/g, '').toLowerCase()}||${String(teamName || '').replace(/\s+/g, '').toLowerCase()}||${lifeCode}`;
 }
 
 function formatLifeLabel(p) {
@@ -310,18 +313,23 @@ function isGuideRow(r) {
 }
 
 function buildProgramObject(rawObj, seqNum, fallbackLife = '전연령', fallbackTeam = '강동어울림복지관') {
-  const name = pickCol(rawObj, ['name', '프로그램명', '사업명'], /프로그램명|서비스명|사업명/).trim();
+  const rawName = pickCol(rawObj, ['name', '프로그램명', '사업명'], /프로그램명|서비스명|사업명/).trim();
+  const nameLines = rawName.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const name = nameLines.join(' ');
+  const nameShort = nameLines.length > 1 ? nameLines[0] : (name.length > 18 ? name.slice(0, 18) : '');
   const rawLife = pickCol(rawObj, ['lifecycle', '생애주기', '카테고리'], /생애주기|카테고리/).trim() || fallbackLife;
   const lifecycle = resolveCategoryCodes(rawLife);
   const content = pickCol(rawObj, ['content', '내용'], /^내용|사업내용/).trim();
+  const firstLine = content.split(/\r?\n/)[0].trim();
+  const summary = firstLine.length > 90 ? `${firstLine.slice(0, 88)}…` : firstLine;
   const easyText = pickCol(rawObj, ['easyText', '쉬운설명'], /쉬운설명/).trim();
-  const target = pickCol(rawObj, ['target', '대상'], /^대상|이용대상/).trim();
-  const rawCap = pickCol(rawObj, ['capacity', '정원'], /정원/).trim();
+  const target = pickCol(rawObj, ['target', '대상'], /^대상|이용대상/).replace(/\s*\r?\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const rawCap = pickCol(rawObj, ['capacity', '정원'], /정원/).replace(/\s*\r?\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
   const capacity = (!rawCap || rawCap === '-' || rawCap === '없음' || rawCap === '0')
     ? 0
     : (/^\d+$/.test(rawCap) ? Number(rawCap) : rawCap);
   const period = parsePeriod(pickCol(rawObj, ['period', '기간', 'schedule', '운영일정'], /^기간|운영기간|일정/));
-  const teamName = pickCol(rawObj, ['teamName', 'team', '사업팀명', '사업팀'], /사업팀|담당팀/).trim() || fallbackTeam;
+  const teamName = pickCol(rawObj, ['teamName', 'team', '사업팀명', '사업팀'], /사업팀|담당팀/).replace(/\s*\r?\n\s*/g, ' ').trim() || fallbackTeam;
   const contactRaw = rawObj.contactPhone
     ? `${rawObj.managerName || ''} ${rawObj.contactPhone}`.trim()
     : pickCol(rawObj, ['contact', '문의', '문의전화'], /^문의|연락처/);
@@ -337,8 +345,8 @@ function buildProgramObject(rawObj, seqNum, fallbackLife = '전연령', fallback
     lifecycle,
     lifecycleRaw: LIFE_LABEL_MAP[lifecycle[0]] || rawLife,
     name,
-    nameShort: name.length > 16 ? name.slice(0, 16) : '',
-    summary: content.replace(/\r?\n/g, ' ').trim().slice(0, 60),
+    nameShort,
+    summary,
     content,
     easyText,
     target,
@@ -1360,7 +1368,7 @@ function renderProgramsView(isSuper, isTeamAdmin) {
     const delSet = loadDeletedSet();
     state.programs.filter(p => idSet.has(p.id)).forEach(p => {
       delSet.add(p.id);
-      delSet.add(normProgramKey(p.name, p.teamName || p.team));
+      delSet.add(normProgramKey(p.name, p.teamName || p.team, p.lifecycle || p.lifecycleRaw));
       tryCloudRpc('setProgramStatus', [p.id, 'DELETED', ''], 3500).catch(() => {});
     });
     saveDeletedSet(delSet);
@@ -1411,7 +1419,7 @@ function bindEditDeleteButtons(container, onDone) {
       if (!hit || !confirm(`‘${hit.name}’ 프로그램을 삭제할까요?`)) return;
       const delSet = loadDeletedSet();
       delSet.add(hit.id);
-      delSet.add(normProgramKey(hit.name, hit.teamName || hit.team));
+      delSet.add(normProgramKey(hit.name, hit.teamName || hit.team, hit.lifecycle || hit.lifecycleRaw));
       saveDeletedSet(delSet);
       persistProgramMutation(list => list.filter(p => p.id !== hit.id));
       tryCloudRpc('setProgramStatus', [hit.id, 'DELETED', ''], 3500).catch(() => {});
@@ -1520,7 +1528,7 @@ function openProgramModal(prog, onSaved) {
       const newId = nextLocalId(state.programs);
       const created = buildProgramObject({ ...obj, id: newId }, state.programs.length + 1, obj.lifecycle, obj.teamName);
       const delSet = loadDeletedSet();
-      delSet.delete(normProgramKey(created.name, created.teamName));
+      delSet.delete(normProgramKey(created.name, created.teamName, created.lifecycle));
       saveDeletedSet(delSet);
       persistProgramMutation(list => [...list, created]);
       tryCloudRpc('saveProgram', [{ ...created, id: '', status: 'PUBLISHED' }, ''], 4000).catch(() => {});
@@ -1607,7 +1615,7 @@ function renderCsvView() {
 
     const existingList = state.programs.slice();
     const existingKeys = new Map();
-    existingList.forEach((p, idx) => existingKeys.set(normProgramKey(p.name, p.teamName || p.team), idx));
+    existingList.forEach((p, idx) => existingKeys.set(normProgramKey(p.name, p.teamName || p.team, p.lifecycle || p.lifecycleRaw), idx));
 
     let maxIdNum = 0;
     for (const p of existingList) {
@@ -1647,7 +1655,7 @@ function renderCsvView() {
         return;
       }
 
-      const key = normProgramKey(name, lastTeam);
+      const key = normProgramKey(name, lastTeam, lastLife);
       if (mode === 'new_only' && existingKeys.has(key)) {
         dupSkipped++;
         results.push({ row: idx + 1, status: 'dup', name, life: lastLife, team: lastTeam, note: '기존 등록 중복 제외' });

@@ -11,12 +11,13 @@ const KEY_LOCAL_DELETED = 'awl.local.deleted.v1';
 const KEY_RESET_VER = 'awl.reset.ver';
 const KEY_API_COOLDOWN = 'awl.api.cooldown.v1';
 const API_COOLDOWN_MS = 120000; // 원격 GAS 미응답 시 2분간 재요청 생략 → 모바일 페이지 전환 0.01초 즉시 응답
-const CURRENT_RESET_VER = '2027-clear-20261208-1';
+const CURRENT_RESET_VER = '2027-sync-20261209-v2';
 
-// 기존 웹페이지(브라우저)에 업로드되어 있던 구버전 더미 캐시를 1회 초기화
+// 이전 빈 캐시 및 구버전 로컬 데이터를 1회 초기화하여 PC·모바일 모두 최신 94개 공통 카탈로그로 동기화
 try {
   if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY_RESET_VER) !== CURRENT_RESET_VER) {
     localStorage.removeItem(KEY_LOCAL_PROGRAMS);
+    localStorage.removeItem('awl.local.deleted.v1');
     localStorage.removeItem(KEY_PROGRAMS);
     localStorage.removeItem(KEY_META);
     localStorage.setItem(KEY_RESET_VER, CURRENT_RESET_VER);
@@ -119,7 +120,10 @@ function readLocalDeletedSet() {
 function normMatchKey(p) {
   const n = String(p.name || '').replace(/\s+/g, '').toLowerCase();
   const t = normalizeTeamLabel(p.teamName || p.team).replace(/\s+/g, '').toLowerCase();
-  return `${n}||${t}`;
+  const life0 = (Array.isArray(p.lifecycle) && p.lifecycle[0])
+    ? p.lifecycle[0]
+    : resolveCategoryCodes(p.lifecycleRaw || p.lifecycle || '')[0];
+  return `${n}||${t}||${life0}`;
 }
 
 function mergeWithLocal(serverList) {
@@ -293,9 +297,11 @@ export async function loadFallbackMeta() {
 }
 
 /** 정적 폴백 프로그램 목록(data/programs.json) — GAS 미연결 스마트폰에서도 오류 화면 없이 즉시 동작 */
-export async function loadFallbackPrograms() {
+export async function loadFallbackPrograms({ bustCache = false } = {}) {
+  if (bustCache) fallbackProgramsPromise = null;
   if (!fallbackProgramsPromise) {
-    fallbackProgramsPromise = fetch('data/programs.json', { cache: 'no-cache' })
+    const url = bustCache ? `data/programs.json?v=${Date.now()}` : 'data/programs.json';
+    fallbackProgramsPromise = fetch(url, { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
       .then(json => ({
         version: Number(json && json.version) || 0,
@@ -347,7 +353,7 @@ export async function getMeta({ onUpdate, force = false } = {}) {
 export async function getPrograms({ onUpdate, force = false } = {}) {
   if (force) fallbackProgramsPromise = null;
   const cached = readCache(KEY_PROGRAMS);
-  const hasCached = !!(cached && Array.isArray(cached.programs));
+  const hasCached = !!(cached && Array.isArray(cached.programs) && cached.programs.length > 0);
   const isFresh = hasCached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
 
   if (!force && isFresh) {
@@ -364,14 +370,30 @@ export async function getPrograms({ onUpdate, force = false } = {}) {
             return { programs: mergeWithLocal(cached.programs), version: cached.version, fromCache: true, notModified: true };
           }
           let list = Array.isArray(data && data.programs) ? data.programs : [];
-          const ver = Number(data && data.version) || 0;
-          // 시트가 비어 있을 때 data/programs.json에 배포된 프로그램이 있으면 함께 보강
+          let ver = Number(data && data.version) || 0;
           if (!list.length) {
-            const fb = await loadFallbackPrograms();
-            if (fb.programs.length) list = fb.programs;
+            const fb = await loadFallbackPrograms({ bustCache: force });
+            if (fb.programs.length) {
+              list = fb.programs;
+              ver = fb.version || ver;
+            }
           }
-          writeCache(KEY_PROGRAMS, { version: ver, programs: list });
+          if (list.length) writeCache(KEY_PROGRAMS, { version: ver, programs: list });
           return { programs: mergeWithLocal(list), version: ver, fromCache: false };
+        })
+        .catch(async () => {
+          const fb = await loadFallbackPrograms({ bustCache: true });
+          const sameVer = hasCached && fb.version && cached.version === fb.version;
+          if (fb.programs.length) {
+            writeCache(KEY_PROGRAMS, { version: fb.version || 1, programs: fb.programs });
+          }
+          return {
+            programs: mergeWithLocal(fb.programs),
+            version: fb.version || 0,
+            fromCache: true,
+            fallback: true,
+            notModified: Boolean(sameVer),
+          };
         })
         .finally(() => { inflightPrograms = null; });
     }

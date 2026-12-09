@@ -1318,8 +1318,9 @@ function isTemplateGuideRow_(r) {
   return false;
 }
 
-function normProgKey_(name, team) {
-  return String(name || '').replace(/\s+/g, '').toLowerCase() + '||' + String(team || '').replace(/\s+/g, '').toLowerCase();
+function normProgKey_(name, team, lifeStr) {
+  var lf = String(lifeStr || '').split('|')[0].trim().toUpperCase() || 'ALL_AGE';
+  return String(name || '').replace(/\s+/g, '').toLowerCase() + '||' + String(team || '').replace(/\s+/g, '').toLowerCase() + '||' + lf;
 }
 
 function parseRecruitModeCsv_(raw) {
@@ -1393,7 +1394,8 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
   existingRows.forEach(function (r) {
     var rid = String(r.id || '').trim();
     if (rid) existingById[rid] = r;
-    var key = normProgKey_(r.name, r.team);
+    var rLife = parseLifecyclesCsv_(String(r.lifecycle || ''), lifeMap);
+    var key = normProgKey_(r.name, r.team, rLife[0] || 'ALL_AGE');
     if (r.status !== 'DELETED' && String(r.name || '').trim()) existingByNameTeam[key] = r;
   });
 
@@ -1518,7 +1520,7 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
     if (errs.length) {
       results.push({ rowIndex: i + 1, ok: false, name: name, errors: errs });
     } else {
-      var nKey = normProgKey_(name, rawTeam);
+      var nKey = normProgKey_(name, rawTeam, item.lifecycle);
       var isDup = (importMode === 'new_only') && (
         (item.id && !!existingById[item.id]) ||
         !!existingByNameTeam[nKey] ||
@@ -1572,7 +1574,7 @@ function importPrograms(rowsInput, mode, dryRun, fileName, defaultStatus) {
 
     for (var j = 0; j < validItems.length; j++) {
       var it = validItems[j];
-      var ex = it.id ? existingById[it.id] : (importMode === 'upsert' ? existingByNameTeam[normProgKey_(it.name, it.team)] : null);
+      var ex = it.id ? existingById[it.id] : (importMode === 'upsert' ? existingByNameTeam[normProgKey_(it.name, it.team, it.lifecycle)] : null);
       var rawCap = String(it.capacity == null ? '' : it.capacity).trim();
       var capCell = (rawCap === '' || rawCap === '-' || rawCap === '없음') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
 
