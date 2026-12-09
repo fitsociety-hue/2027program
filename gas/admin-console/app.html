@@ -1148,6 +1148,7 @@
 
     var fileInput = document.getElementById('csv-file');
     var dropZone = document.getElementById('csv-drop');
+    fileInput.addEventListener('click', function () { fileInput.value = ''; parsedRows = []; });
     fileInput.addEventListener('change', function (e) { handleFile(e.target.files[0]); });
     dropZone.addEventListener('click', function (e) { if (e.target !== fileInput) fileInput.click(); });
     dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.style.borderColor = 'var(--blue-600)'; });

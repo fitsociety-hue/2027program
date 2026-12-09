@@ -362,7 +362,7 @@ function buildProgramObject(rawObj, seqNum, fallbackLife = '전연령', fallback
   }, recruitMode);
 }
 
-function parseCsvMatrix(text) {
+function parseCsvMatrix(text, delim = ',') {
   const rows = [];
   let row = [];
   let cell = '';
@@ -376,7 +376,7 @@ function parseCsvMatrix(text) {
         else inQuotes = false;
       } else cell += ch;
     } else if (ch === '"') inQuotes = true;
-    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === delim) { row.push(cell); cell = ''; }
     else if (ch === '\r') {
       if (s[i + 1] === '\n') i++;
       row.push(cell); rows.push(row); row = []; cell = '';
@@ -392,7 +392,11 @@ function parseCsvMatrix(text) {
 }
 
 function parseSmartCsv(text) {
-  const matrix = parseCsvMatrix(text);
+  const firstLines = String(text || '').split(/\r?\n/).slice(0, 5).join('\n');
+  const tabCount = (firstLines.match(/\t/g) || []).length;
+  const commaCount = (firstLines.match(/,/g) || []).length;
+  const delim = tabCount > commaCount ? '\t' : ',';
+  const matrix = parseCsvMatrix(text, delim);
   let headerIdx = -1;
   for (let i = 0; i < Math.min(matrix.length, 25); i++) {
     const compact = (matrix[i] || []).map(c => String(c || '').replace(/\s+/g, '')).join('|');
@@ -1187,7 +1191,8 @@ function openProgramModal(prog, onSaved) {
   const isSuper = u.role === 'SUPER_ADMIN' || u.position === '관장' || u.position === '사무국장' || u.isMaster;
   const isEdit = Boolean(prog && prog.id);
   const p = prog || {};
-  const curLife = isEdit ? formatLifeLabel(p).split('·')[0] : '전연령';
+  const primaryLifeCode = (Array.isArray(p.lifecycle) && p.lifecycle[0]) || resolveCategoryCodes(p.lifecycleRaw || '')[0] || 'ALL_AGE';
+  const curLife = isEdit ? (LIFE_LABEL_MAP[primaryLifeCode] || '전연령') : '전연령';
   const curTeam = p.teamName || p.team || u.team || '건강문화팀';
   const curRm = p.recruitMode || p.displayStatus || 'UPCOMING';
 
@@ -1310,9 +1315,14 @@ function renderCsvView() {
       </p>
       <div id="csv-drop" style="border:2px dashed var(--blue-200);border-radius:14px;padding:28px 16px;text-align:center;background:var(--blue-50);margin:14px 0;cursor:pointer">
         <div style="font-weight:700;color:var(--blue-700);font-size:16px;margin-bottom:10px">CSV 파일을 여기에 끌어다 놓거나 클릭해 선택하세요</div>
-        <input type="file" id="csv-file" accept=".csv,text/csv">
+        <input type="file" id="csv-file" accept=".csv,.tsv,.txt,text/csv,text/plain">
         <div style="margin-top:8px;font-size:12px;color:var(--gray-600)">UTF-8 및 엑셀 한글(CP949/EUC-KR) CSV 자동 인식</div>
       </div>
+      <details style="margin:10px 0;padding:10px 14px;background:var(--gray-50);border:1px solid var(--gray-200);border-radius:10px">
+        <summary style="cursor:pointer;font-weight:700;color:var(--blue-700);font-size:14px">📋 엑셀·구글시트 표 직접 복사·붙여넣기로 등록하기 (선택)</summary>
+        <p style="margin:8px 0;font-size:13px;color:var(--gray-600)">엑셀이나 구글 스프레드시트에서 헤더(<code>생애주기, 프로그램명...</code>)부터 표 전체를 복사(<code>Ctrl+C</code>)한 뒤 아래 칸에 붙여넣고(<code>Ctrl+V</code>) <strong>[자동 등록 실행]</strong>을 누르셔도 됩니다.</p>
+        <textarea id="csv-paste-text" class="textarea" placeholder="생애주기	프로그램명	내용	대상	정원	기간	사업팀명	문의" style="min-height:110px;font-size:13px"></textarea>
+      </details>
       <div class="btn-row" style="margin:12px 0">
         <select class="select" id="csv-mode" style="max-width:290px">
           <option value="new_only" selected>중복 제외 · 신규 프로그램만 추가 (권장)</option>
@@ -1321,6 +1331,7 @@ function renderCsvView() {
         <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600">
           <input type="checkbox" id="csv-auto" checked> 파일 선택 시 즉시 자동 등록
         </label>
+        <button type="button" class="btn" id="csv-dry-btn">검증 미리보기</button>
         <button type="button" class="btn btn--primary" id="csv-run-btn">자동 등록 실행</button>
       </div>
       <div id="csv-out" aria-live="polite"></div>
@@ -1329,6 +1340,7 @@ function renderCsvView() {
 
   const fileInput = document.getElementById('csv-file');
   const dropZone = document.getElementById('csv-drop');
+  const pasteEl = document.getElementById('csv-paste-text');
   const outEl = document.getElementById('csv-out');
 
   function decodeBuffer(buf) {
@@ -1339,11 +1351,16 @@ function renderCsvView() {
     return text;
   }
 
-  function executeImport() {
+  function executeImport(dryRun = false) {
+    const pasted = pasteEl ? pasteEl.value.trim() : '';
+    if (!parsedRows.length && pasted) {
+      parsedRows = parseSmartCsv(pasted);
+      currentFileName = 'pasted.tsv';
+    }
     if (!parsedRows.length) {
       const f = fileInput.files && fileInput.files[0];
-      if (!f) { toast('먼저 CSV 파일을 선택해 주세요.', true); return; }
-      handleFile(f, true);
+      if (!f) { toast('먼저 CSV 파일을 선택하거나 표를 붙여넣어 주세요.', true); return; }
+      handleFile(f, true, dryRun);
       return;
     }
 
@@ -1408,7 +1425,7 @@ function renderCsvView() {
         delSet.delete(prev.id);
         delSet.delete(key);
         updated++;
-        results.push({ row: idx + 1, status: 'ok', name, life: formatLifeLabel(existingList[exIdx]), team: lastTeam, note: '기존 항목 업데이트' });
+        results.push({ row: idx + 1, status: 'ok', name, life: formatLifeLabel(existingList[exIdx]), team: lastTeam, note: dryRun ? '업데이트 예정' : '기존 항목 업데이트' });
       } else {
         maxIdNum++;
         const newId = `P27-${String(maxIdNum).padStart(4, '0')}`;
@@ -1418,26 +1435,30 @@ function renderCsvView() {
         existingKeys.set(key, existingList.length);
         existingList.push(created);
         added++;
-        results.push({ row: idx + 1, status: 'ok', name, life: formatLifeLabel(created), team: lastTeam, note: '신규 등록 완료' });
+        results.push({ row: idx + 1, status: 'ok', name, life: formatLifeLabel(created), team: lastTeam, note: dryRun ? '신규 등록 예정' : '신규 등록 완료' });
       }
     });
 
-    saveDeletedSet(delSet);
-    persistProgramMutation(() => existingList);
+    if (!dryRun) {
+      saveDeletedSet(delSet);
+      persistProgramMutation(() => existingList);
+      tryCloudRpc('importPrograms', [JSON.stringify(parsedRows), mode, false, currentFileName, 'PUBLISHED'], 15000).catch(() => {});
+      if (pasteEl) pasteEl.value = '';
+    }
 
-    // 클라우드 GAS에도 비차단 동기화 시도
-    tryCloudRpc('importPrograms', [JSON.stringify(parsedRows), mode, false, currentFileName, 'PUBLISHED'], 15000).catch(() => {});
-
-    toast(`CSV 처리 완료! 신규 ${added}건 · 중복제외 ${dupSkipped}건`);
+    toast(dryRun
+      ? `검증 완료: 신규 예정 ${added}건 · 중복 제외 ${dupSkipped}건`
+      : `CSV 등록 완료! 신규 ${added}건 · 중복 제외 ${dupSkipped}건`);
     outEl.innerHTML = `
-      <div style="padding:14px 16px;background:var(--success-50);border:1px solid #BFE3CF;border-radius:12px;margin:12px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <div style="padding:14px 16px;background:${dryRun ? 'var(--blue-50)' : 'var(--success-50)'};border:1px solid ${dryRun ? 'var(--blue-200)' : '#BFE3CF'};border-radius:12px;margin:12px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
         <div>
-          <strong style="color:var(--success-600);font-size:15px">✅ 등록 완료!</strong>
-          <span style="margin-left:8px">신규 추가 <strong>${added}건</strong>${updated ? ` · 덮어쓰기 <strong>${updated}건</strong>` : ''} · 기존 중복 제외 <strong>${dupSkipped}건</strong> · 안내/빈행 제외 ${guideSkipped}건${fail ? ` · 제외 ${fail}건` : ''} (현재 전체 <strong>${state.programs.length}개</strong>)</span>
+          <strong style="color:${dryRun ? 'var(--blue-700)' : 'var(--success-600)'};font-size:15px">${dryRun ? '🔍 검증 미리보기 결과' : '✅ 등록 완료!'}</strong>
+          <span style="margin-left:8px">${dryRun ? '신규 예정' : '신규 추가'} <strong>${added}건</strong>${updated ? ` · 덮어쓰기 <strong>${updated}건</strong>` : ''} · 기존 중복 제외 <strong>${dupSkipped}건</strong> · 안내/빈행 제외 ${guideSkipped}건${fail ? ` · 제외 ${fail}건` : ''} (현재 전체 <strong>${state.programs.length}개</strong>)</span>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn--primary btn--sm" id="csv-done-progs">📋 프로그램 관리에서 바로 보기</button>
-          <a class="btn btn--sm" href="programs.html">🌐 홈페이지에서 확인</a>
+          ${dryRun
+            ? '<button type="button" class="btn btn--primary btn--sm" id="csv-confirm-commit">이대로 등록 실행</button>'
+            : '<button type="button" class="btn btn--primary btn--sm" id="csv-done-progs">📋 프로그램 관리에서 바로 보기</button><a class="btn btn--sm" href="programs.html">🌐 홈페이지에서 확인</a>'}
         </div>
       </div>
       <div class="table-wrap">
@@ -1453,9 +1474,10 @@ function renderCsvView() {
       </div>
     `;
     document.getElementById('csv-done-progs')?.addEventListener('click', () => { state.page = 'programs'; renderShell(); });
+    document.getElementById('csv-confirm-commit')?.addEventListener('click', () => executeImport(false));
   }
 
-  function handleFile(file, forceRun = false) {
+  function handleFile(file, forceRun = false, dryRun = false) {
     if (!file) return;
     currentFileName = file.name;
     outEl.innerHTML = '<p style="color:var(--blue-700);font-weight:600">📂 CSV 파일을 읽고 분석하는 중입니다…</p>';
@@ -1469,9 +1491,9 @@ function renderCsvView() {
           return;
         }
         if (forceRun || document.getElementById('csv-auto').checked) {
-          executeImport();
+          executeImport(dryRun);
         } else {
-          outEl.innerHTML = `<p style="color:var(--blue-700);font-weight:600">📂 <strong>${parsedRows.length}행</strong>을 읽었습니다. 우측 <strong>[자동 등록 실행]</strong> 버튼을 눌러 주세요.</p>`;
+          outEl.innerHTML = `<p style="color:var(--blue-700);font-weight:600">📂 <strong>${parsedRows.length}행</strong>을 읽었습니다. 우측 <strong>[검증 미리보기]</strong> 또는 <strong>[자동 등록 실행]</strong> 버튼을 눌러 주세요.</p>`;
         }
       } catch (err) {
         outEl.innerHTML = `<p style="color:var(--danger-600);font-weight:600">❌ CSV 읽기 오류: ${esc(err.message)}</p>`;
@@ -1480,6 +1502,7 @@ function renderCsvView() {
     reader.readAsArrayBuffer(file);
   }
 
+  fileInput.addEventListener('click', () => { fileInput.value = ''; parsedRows = []; });
   fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
   dropZone.addEventListener('click', e => { if (e.target !== fileInput) fileInput.click(); });
   dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = 'var(--blue-600)'; });
@@ -1489,7 +1512,9 @@ function renderCsvView() {
     dropZone.style.borderColor = 'var(--blue-200)';
     if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
   });
-  document.getElementById('csv-run-btn').addEventListener('click', executeImport);
+  pasteEl?.addEventListener('input', () => { parsedRows = []; });
+  document.getElementById('csv-dry-btn').addEventListener('click', () => executeImport(true));
+  document.getElementById('csv-run-btn').addEventListener('click', () => executeImport(false));
 }
 
 /* ==================== 4. 내 정보 · 비밀번호 변경 ==================== */
@@ -1597,7 +1622,10 @@ function renderStaffView() {
                   <td>${esc(s.position)}</td>
                   <td>${esc(s.team || '-')}</td>
                   <td>${esc(s.ext || '-')}</td>
-                  <td><button type="button" class="btn btn--sm btn--danger" data-del-staff="${esc(s.email)}">계정 삭제</button></td>
+                  <td>
+                    <button type="button" class="btn btn--sm" data-reset-staff="${esc(s.email)}">비밀번호 초기화(0000)</button>
+                    <button type="button" class="btn btn--sm btn--danger" data-del-staff="${esc(s.email)}">계정 삭제</button>
+                  </td>
                 </tr>
               `).join('')}
             </tbody>
@@ -1606,6 +1634,16 @@ function renderStaffView() {
       ` : '<p style="margin:0;color:var(--gray-600)">아직 가입한 직원이 없습니다.</p>'}
     </div>
   `;
+
+  view.querySelectorAll('[data-reset-staff]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const em = btn.dataset.resetStaff;
+      if (!confirm(`${em} 계정의 비밀번호를 0000으로 초기화할까요?`)) return;
+      const pinHash = await hashStaffPin(em, '0000');
+      saveStaffList(loadStaffList().map(s => s.email === em ? { ...s, pinHash } : s));
+      toast(`${em} 계정의 비밀번호를 0000으로 초기화했어요.`);
+    });
+  });
 
   view.querySelectorAll('[data-del-staff]').forEach(btn => {
     btn.addEventListener('click', () => {

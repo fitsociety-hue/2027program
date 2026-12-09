@@ -40,9 +40,17 @@ function renderDetail(p) {
   const extText = p.contactExt ? ` (내선 ${p.contactExt})` : '';
   const ageStr = ageRangeText(p.ageMin, p.ageMax);
   const periodStr = fmtPeriodLong(p.periodStart, p.periodEnd, p.periodText);
+  const statusRecruitLabel = {
+    UPCOMING: '모집 예정',
+    OPEN: '모집 중',
+    CLOSING_SOON: '모집 중 (마감 임박)',
+    ALWAYS: '상시 모집',
+    ON_HOLD: '잠시 중단',
+    CLOSED: '모집 완료',
+  };
   const recruitStr = p.recruitStart || p.recruitEnd
     ? fmtPeriodLong(p.recruitStart, p.recruitEnd)
-    : '상시 모집';
+    : (statusRecruitLabel[p.displayStatus || p.recruitMode] || '모집 예정');
   const hasEasy = Boolean(p.easyText && p.easyText.trim());
   const canSpeak = 'speechSynthesis' in window;
   const applyAllowed = p.canApply && (!meta || meta.applyOpen !== false);
