@@ -300,9 +300,21 @@ function pubBuildPrograms_(ss, settings) {
       dday: state.dday,
       canApply: state.canApply,
       applyBlockedReason: state.applyBlockedReason,
+      updatedAt: String(p.updatedAt || p.createdAt || '').trim(),
     });
   }
   return list;
+}
+
+function pubBuildDeletedIds_(ss) {
+  var rows = readSheetObjects_(ss, 'Programs');
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var st = String(rows[i].status || '').trim().toUpperCase();
+    var id = String(rows[i].id || '').trim();
+    if (st === 'DELETED' && id) out.push(id);
+  }
+  return out;
 }
 
 function pubGetPrograms_(clientVersion) {
@@ -322,6 +334,7 @@ function pubGetPrograms_(clientVersion) {
     version: version,
     updatedAt: nowISO_(),
     programs: pubBuildPrograms_(ss, settings),
+    deletedIds: pubBuildDeletedIds_(ss),
   };
   pubCachePutBig_(cacheKey, payload, 21600);
   return payload;

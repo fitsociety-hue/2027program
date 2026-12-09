@@ -2,7 +2,7 @@
  * home.js — 홈 화면 (index.html)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getPrograms } from '../api.js';
+import { getMeta, getPrograms, subscribeProgramSync } from '../api.js';
 import { resolveTeamName } from '../store.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import { renderProgramCard, renderSkeletonCards } from '../components/card.js';
@@ -179,7 +179,7 @@ async function loadPrograms(force = false) {
     renderBentoAndOpen(currentPrograms);
     renderTeams(currentMeta, currentPrograms);
   } catch {
-    renderLoadError();
+    if (!currentPrograms) renderLoadError();
   }
 }
 
@@ -201,6 +201,7 @@ async function init() {
   renderTeams(meta, currentPrograms);
 
   await loadPrograms(false);
+  subscribeProgramSync(() => loadPrograms(true));
 }
 
 init();

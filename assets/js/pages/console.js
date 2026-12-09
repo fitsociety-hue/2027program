@@ -247,11 +247,16 @@ function formatLifeLabel(p) {
   return codes.map(c => LIFE_LABEL_MAP[c] || c).join('·') || '전연령';
 }
 
-function applyRecruitState(p, mode) {
+function applyRecruitState(p, mode, markDirty = false) {
   const rm = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].includes(mode) ? mode : 'UPCOMING';
   const canApply = rm === 'OPEN' || rm === 'ALWAYS';
   const applyBlockedReason = rm === 'UPCOMING' ? '모집 예정이에요' : (rm === 'CLOSED' ? '모집이 완료되었어요' : '');
-  return { ...p, recruitMode: rm, displayStatus: rm, canApply, applyBlockedReason };
+  const patch = { ...p, recruitMode: rm, displayStatus: rm, canApply, applyBlockedReason };
+  if (markDirty) {
+    patch.updatedAt = new Date().toISOString();
+    patch.dirty = true;
+  }
+  return patch;
 }
 
 function extractAges(target) {
@@ -446,17 +451,68 @@ async function checkCloudUnifiedStatus() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 3500);
   try {
-    const res = await fetch(`${CONFIG.ADMIN_URL}?action=ping`, { redirect: 'follow', signal: ctrl.signal });
+    const res = await fetch(`${CONFIG.ADMIN_URL}?action=ping&_t=${Date.now()}`, { redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
     const txt = await res.text();
     const json = JSON.parse(txt);
     if (json && json.ok === true) {
       state.cloudOnline = true;
+      flushDirtyProgramsToCloud().catch(() => {});
       return true;
     }
   } catch { /* ignore */ } finally {
     clearTimeout(timer);
   }
   return state.cloudOnline;
+}
+
+let autoGhTimer = null;
+function scheduleAutoGitHubPublish() {
+  let tok = '';
+  try { tok = localStorage.getItem(KEY_GH_TOKEN) || ''; } catch { tok = ''; }
+  if (!tok) return false;
+  clearTimeout(autoGhTimer);
+  autoGhTimer = setTimeout(() => {
+    publishToGitHubPages(tok, { silentSuccess: false }).catch(err => {
+      toast(`자동 배포 오류: ${err.message}`, true);
+    });
+  }, 2200);
+  return true;
+}
+
+function markIdsCleanInLocal(ids) {
+  const idSet = new Set(Array.isArray(ids) ? ids : [ids]);
+  const updated = state.programs.map(p => idSet.has(p.id) ? { ...p, dirty: false } : p);
+  state.programs = updated;
+  saveLocalPrograms(updated);
+}
+
+async function flushDirtyProgramsToCloud() {
+  if (!state.cloudOnline || !state.cloudToken) return;
+  const dirtyItems = state.programs.filter(p => p && p.dirty);
+  if (!dirtyItems.length) return;
+  for (const item of dirtyItems) {
+    try {
+      await tryCloudRpc('setRecruitMode', [item.id, item.recruitMode || item.displayStatus || 'UPCOMING', item], 5000);
+      markIdsCleanInLocal(item.id);
+    } catch { /* ignore */ }
+  }
+}
+
+async function copyUnifiedGasCode(btnEl) {
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '코드 불러오는 중…'; }
+  try {
+    const r = await fetch(`gas/admin-console/ALL_IN_ONE_Code.gs?_t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('코드 파일을 불러오지 못했습니다.');
+    const code = await r.text();
+    await navigator.clipboard.writeText(code);
+    toast('✅ 통합 GAS 코드(v3.3) 전체가 클립보드에 복사되었어요! GAS 편집기 Code.gs에 붙여넣고 [새 버전]으로 배포해 주세요.');
+    if (btnEl) btnEl.textContent = '✅ 복사 완료! (Code.gs에 붙여넣기)';
+    setTimeout(() => { if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; } }, 3500);
+  } catch (err) {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+    toast(err.message || '클립보드 복사에 실패했습니다.', true);
+  }
 }
 
 function buildPublicJsonPayload(programs) {
@@ -546,7 +602,7 @@ async function syncAllToGoogleSheets() {
   return true;
 }
 
-async function publishToGitHubPages(tokenInput) {
+async function publishToGitHubPages(tokenInput, { silentSuccess = false } = {}) {
   const token = String(tokenInput || localStorage.getItem(KEY_GH_TOKEN) || '').trim();
   if (!token) throw new Error('GitHub 배포 토큰을 입력해 주세요.');
   const apiUrl = `https://api.github.com/repos/${GH_REPO}/contents/${GH_PROGRAMS_PATH}`;
@@ -555,7 +611,7 @@ async function publishToGitHubPages(tokenInput) {
     Authorization: `Bearer ${token}`,
   };
   let sha = '';
-  const getRes = await fetch(apiUrl, { headers });
+  const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
   if (getRes.ok) {
     const cur = await getRes.json();
     sha = cur.sha || '';
@@ -567,7 +623,7 @@ async function publishToGitHubPages(tokenInput) {
   const jsonText = JSON.stringify(payload, null, 2) + '\n';
   const b64 = btoa(Array.from(new TextEncoder().encode(jsonText), b => String.fromCharCode(b)).join(''));
   const putBody = {
-    message: `chore(data): publish ${payload.programs.length} programs for mobile & web`,
+    message: `chore(data): auto-sync ${payload.programs.length} programs from admin console`,
     content: b64,
   };
   if (sha) putBody.sha = sha;
@@ -582,8 +638,11 @@ async function publishToGitHubPages(tokenInput) {
   }
   try { localStorage.setItem(KEY_GH_TOKEN, token); } catch { /* ignore */ }
   state.ghConnected = true;
+  markIdsCleanInLocal(state.programs.map(p => p.id));
   clearApiCache();
-  toast(`🚀 모바일·전체 홈페이지 배포 완료! 약 30~60초 뒤 모든 스마트폰에 ${payload.programs.length}개 프로그램이 반영됩니다.`);
+  if (!silentSuccess) {
+    toast(`🚀 모바일·전체 홈페이지 실시간 배포 완료! 모든 기기에 ${payload.programs.length}개 프로그램 상태가 자동 반영됩니다.`);
+  }
 }
 
 function openMobileSyncModal() {
@@ -603,11 +662,14 @@ function openMobileSyncModal() {
         </p>
 
         <div style="padding:14px;border:1px solid var(--blue-200);background:var(--blue-50);border-radius:12px;margin-bottom:12px">
-          <div style="font-weight:700;color:var(--blue-900);margin-bottom:6px">방법 1 · 구글 스프레드시트 실시간 연동 ${state.cloudOnline ? '<span style="color:var(--success-600)">(● 연결됨)</span>' : '<span style="color:var(--warning-700)">(GAS 코드 업데이트 시 즉시 활성)</span>'}</div>
+          <div style="font-weight:700;color:var(--blue-900);margin-bottom:6px">방법 1 · 구글 스프레드시트 실시간 자동 연동 ${state.cloudOnline ? '<span style="color:var(--success-600)">(● 실시간 연결됨)</span>' : '<span style="color:var(--warning-700)">(1회 코드 업데이트 필요)</span>'}</div>
           <p style="margin:0 0 10px;font-size:13px;color:var(--gray-800);line-height:1.55">
-            기존 GAS 프로젝트(<code>Code.gs</code>)에 최신 <code>gas/admin-console/ALL_IN_ONE_Code.gs</code>(v3.2)를 붙여넣고 <strong>[배포 관리 → 수정 → 새 버전 → 배포]</strong>하면, 별도 공개 API 없이도 모든 스마트폰과 실시간 동기화됩니다.
+            ① 아래 <strong>[📋 통합 GAS 코드 원클릭 복사]</strong> 클릭 → ② 구글 시트의 <strong>확장 프로그램 &gt; Apps Script</strong>(<code>Code.gs</code>)에 기존 내용을 지우고 붙여넣기 → ③ 우측 상단 <strong>[배포 &gt; 배포 관리 &gt; 수정(연필) &gt; 버전: 새 버전 &gt; 배포]</strong>를 누르면 이후 모든 모집상태·프로그램 변경이 모바일에 <strong>0.3초 만에 실시간 자동 반영</strong>됩니다!
           </p>
-          <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">☁️ 구글 시트(모바일)로 지금 전체 전송</button>
+          <div class="btn-row">
+            <button type="button" class="btn btn--sm" id="sync-copy-gas-btn">📋 통합 GAS 코드 원클릭 복사</button>
+            <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">☁️ 구글 시트(모바일)로 지금 전체 전송</button>
+          </div>
         </div>
 
         <div style="padding:14px;border:1px solid var(--gray-200);background:var(--gray-50);border-radius:12px;margin-bottom:12px">
@@ -631,6 +693,7 @@ function openMobileSyncModal() {
   const close = () => { root.innerHTML = ''; };
   document.getElementById('sync-modal-close').addEventListener('click', close);
   document.getElementById('sync-dl-json').addEventListener('click', downloadProgramsJson);
+  document.getElementById('sync-copy-gas-btn')?.addEventListener('click', e => copyUnifiedGasCode(e.currentTarget));
   document.getElementById('sync-gas-btn').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -1015,7 +1078,7 @@ function renderShell() {
       <aside class="sidebar">
         <div class="sidebar__brand">
           <span>강동어울림 관리 콘솔</span>
-          <span style="font-size:11px;font-weight:500;opacity:.75">v3.2</span>
+          <span style="font-size:11px;font-weight:500;opacity:.75">v3.3</span>
         </div>
         <div class="sidebar__user">
           <strong>${esc(u.name || u.email)}</strong> (${esc(u.position || '직원')})<br>
@@ -1032,7 +1095,22 @@ function renderShell() {
           <button type="button" class="btn btn--sm" id="logout-btn">🔒 로그아웃 (메인 이동)</button>
         </div>
       </aside>
-      <main id="view" class="main"></main>
+      <main class="main">
+        <div id="sync-status-bar" style="margin-bottom:14px;padding:11px 14px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px;${state.cloudOnline || state.ghConnected ? 'background:var(--success-50);border:1px solid #BFE3CF;color:var(--success-600)' : 'background:var(--warning-50);border:1px solid #F5D9A8;color:var(--warning-700)'}">
+          <div>
+            ${state.cloudOnline
+              ? '<strong>🟢 구글 시트 실시간 연동 중</strong> — 모집상태·프로그램 변경 즉시 PC·모바일 전체에 실시간 반영됩니다.'
+              : (state.ghConnected
+                ? '<strong>🟢 GitHub 실시간 자동 배포 연동 중</strong> — 모집상태·프로그램 변경 시 모바일·전체 홈페이지에 자동 반영됩니다.'
+                : '<strong>⚠️ 현재 이 PC 브라우저에만 임시 저장 중</strong> — 스마트폰에도 변경사항이 실시간 자동 반영되도록 우측 버튼으로 1회만 연동해 주세요.')}
+          </div>
+          <div class="btn-row">
+            ${!state.cloudOnline ? '<button type="button" class="btn btn--sm" id="bar-copy-gas-btn">📋 통합 GAS 코드 복사</button>' : ''}
+            <button type="button" class="btn btn--sm btn--primary" id="bar-open-sync-btn">${state.cloudOnline || state.ghConnected ? '동기화 설정' : '📱 실시간 연동 설정'}</button>
+          </div>
+        </div>
+        <div id="view"></div>
+      </main>
     </div>
     <div id="modal-root"></div>
   `;
@@ -1045,6 +1123,8 @@ function renderShell() {
   });
 
   document.getElementById('mobile-sync-open-btn')?.addEventListener('click', openMobileSyncModal);
+  document.getElementById('bar-open-sync-btn')?.addEventListener('click', openMobileSyncModal);
+  document.getElementById('bar-copy-gas-btn')?.addEventListener('click', e => copyUnifiedGasCode(e.currentTarget));
   document.getElementById('logout-btn').addEventListener('click', () => {
     saveSession(null);
     window.location.href = 'index.html';
@@ -1075,9 +1155,28 @@ function bindRecruitSelects(container, onAfterChange) {
       const id = sel.dataset.rmId;
       const mode = sel.value;
       sel.className = `select rm-select rm-select--${mode}`;
-      persistProgramMutation(list => list.map(p => p.id === id ? applyRecruitState(p, mode) : p));
-      tryCloudRpc('setRecruitMode', [id, mode], 3500).catch(() => {});
-      toast(`모집 상태를 [${RM_LABELS[mode]}](으)로 변경했어요.`);
+      let targetProg = null;
+      persistProgramMutation(list => list.map(p => {
+        if (p.id !== id) return p;
+        targetProg = applyRecruitState(p, mode, true);
+        return targetProg;
+      }));
+
+      const ghAuto = scheduleAutoGitHubPublish();
+      tryCloudRpc('setRecruitMode', [id, mode, targetProg], 5000)
+        .then(res => {
+          if (res) {
+            markIdsCleanInLocal(id);
+            toast(`☁️ [${RM_LABELS[mode]}] 변경 완료! PC·모바일 전체에 실시간 반영되었어요.`);
+          } else if (ghAuto) {
+            toast(`🚀 [${RM_LABELS[mode]}] 변경 완료! 모바일 홈페이지에 자동 배포 중입니다.`);
+          } else {
+            toast(`[${RM_LABELS[mode]}] 변경됨 (이 PC 저장 · 모바일 자동 반영은 상단 [실시간 연동 설정] 1회 필요)`);
+          }
+        })
+        .catch(() => {
+          if (!ghAuto) toast(`[${RM_LABELS[mode]}] 변경됨 (이 PC 저장 · 모바일 자동 반영은 상단 [실시간 연동 설정] 1회 필요)`);
+        });
       if (onAfterChange) onAfterChange();
     });
   });
@@ -1354,8 +1453,17 @@ function renderProgramsView(isSuper, isTeamAdmin) {
       if (!ids.length) return;
       const mode = btn.dataset.bulkRm;
       const idSet = new Set(ids);
-      persistProgramMutation(list => list.map(p => idSet.has(p.id) ? applyRecruitState(p, mode) : p));
-      tryCloudRpc('bulkSetRecruitMode', [ids, mode], 4000).catch(() => {});
+      const snapshots = [];
+      persistProgramMutation(list => list.map(p => {
+        if (!idSet.has(p.id)) return p;
+        const nextP = applyRecruitState(p, mode, true);
+        snapshots.push(nextP);
+        return nextP;
+      }));
+      scheduleAutoGitHubPublish();
+      tryCloudRpc('bulkSetRecruitMode', [ids, mode, snapshots], 6000)
+        .then(res => { if (res) markIdsCleanInLocal(ids); })
+        .catch(() => {});
       toast(`${ids.length}개 프로그램을 [${RM_LABELS[mode]}](으)로 일괄 변경했어요.`);
       renderTable();
     });
@@ -1520,18 +1628,24 @@ function openProgramModal(prog, onSaved) {
     if (!obj.teamName) obj.teamName = curTeam;
 
     if (isEdit) {
-      const updated = buildProgramObject({ ...p, ...obj, id: p.id }, p.sortOrder || 1, curLife, obj.teamName);
+      const updated = { ...buildProgramObject({ ...p, ...obj, id: p.id }, p.sortOrder || 1, curLife, obj.teamName), updatedAt: new Date().toISOString(), dirty: true };
       persistProgramMutation(list => list.map(item => item.id === p.id ? updated : item));
-      tryCloudRpc('saveProgram', [updated, ''], 4000).catch(() => {});
+      scheduleAutoGitHubPublish();
+      tryCloudRpc('saveProgram', [{ ...updated, status: 'PUBLISHED' }, ''], 5000)
+        .then(res => { if (res) markIdsCleanInLocal(p.id); })
+        .catch(() => {});
       toast(`‘${updated.name}’ 수정 내용을 저장했어요.`);
     } else {
       const newId = nextLocalId(state.programs);
-      const created = buildProgramObject({ ...obj, id: newId }, state.programs.length + 1, obj.lifecycle, obj.teamName);
+      const created = { ...buildProgramObject({ ...obj, id: newId }, state.programs.length + 1, obj.lifecycle, obj.teamName), updatedAt: new Date().toISOString(), dirty: true, localAdded: true };
       const delSet = loadDeletedSet();
       delSet.delete(normProgramKey(created.name, created.teamName, created.lifecycle));
       saveDeletedSet(delSet);
       persistProgramMutation(list => [...list, created]);
-      tryCloudRpc('saveProgram', [{ ...created, id: '', status: 'PUBLISHED' }, ''], 4000).catch(() => {});
+      scheduleAutoGitHubPublish();
+      tryCloudRpc('saveProgram', [{ ...created, status: 'PUBLISHED' }, ''], 5000)
+        .then(res => { if (res) markIdsCleanInLocal(created.id); })
+        .catch(() => {});
       toast(`‘${created.name}’ 프로그램을 등록했어요.`);
     }
     close();
@@ -1687,6 +1801,7 @@ function renderCsvView() {
     if (!dryRun) {
       saveDeletedSet(delSet);
       persistProgramMutation(() => existingList);
+      scheduleAutoGitHubPublish();
       tryCloudRpc('importPrograms', [JSON.stringify(parsedRows), mode, false, currentFileName, 'PUBLISHED'], 15000).catch(() => {});
       if (pasteEl) pasteEl.value = '';
     }

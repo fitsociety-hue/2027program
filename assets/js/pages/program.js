@@ -2,7 +2,7 @@
  * program.js — 프로그램 상세 화면 (program.html?id=P27-0001)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getProgramById, getPrograms } from '../api.js';
+import { getMeta, getProgramById, getPrograms, subscribeProgramSync } from '../api.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import {
   lifecycleInfo,
@@ -379,6 +379,12 @@ async function init() {
     });
     renderDetail(p);
     renderRelated(p);
+    subscribeProgramSync(async () => {
+      try {
+        const latest = await getProgramById(id);
+        renderDetail(latest);
+      } catch { /* ignore */ }
+    });
   } catch (err) {
     renderNotFound(err && err.code === 'NOT_FOUND' ? '프로그램을 찾을 수 없어요' : '잠시 연결이 원활하지 않아요');
   }

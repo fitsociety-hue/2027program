@@ -2,7 +2,7 @@
  * programs.js — 프로그램 찾기 (목록 · 모바일 원탭 카테고리/사업팀 드로어 · 바텀시트 · URL 동기화)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getPrograms } from '../api.js';
+import { getMeta, getPrograms, subscribeProgramSync } from '../api.js';
 import {
   DEFAULT_FILTERS,
   readFiltersFromUrl,
@@ -415,8 +415,8 @@ function bindEvents() {
   });
 }
 
-async function loadList(force = false) {
-  if (force) {
+async function loadList(force = false, silent = false) {
+  if (force && !silent) {
     allPrograms = null;
     renderResults();
   }
@@ -431,7 +431,7 @@ async function loadList(force = false) {
     allPrograms = res.programs;
     renderResults();
   } catch {
-    renderError();
+    if (!allPrograms) renderError();
   }
 }
 
@@ -450,6 +450,7 @@ async function init() {
   renderResults();
 
   await loadList(false);
+  subscribeProgramSync(() => loadList(true, true));
 }
 
 init();

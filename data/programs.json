@@ -1,6 +1,6 @@
 {
-  "version": 2026120902,
-  "updatedAt": "2026-12-09T14:59:42+09:00",
+  "version": 2026120903,
+  "updatedAt": "2026-12-09T15:24:07+09:00",
   "programs": [
     {
       "id": "P27-0001",
@@ -3623,11 +3623,12 @@
       "imageKey": "",
       "featured": false,
       "sortOrder": 93,
-      "recruitMode": "UPCOMING",
-      "displayStatus": "UPCOMING",
+      "recruitMode": "ALWAYS",
+      "displayStatus": "ALWAYS",
       "dday": null,
-      "canApply": false,
-      "applyBlockedReason": "모집 예정이에요"
+      "canApply": true,
+      "applyBlockedReason": "",
+      "updatedAt": "2026-12-09T15:24:07+09:00"
     },
     {
       "id": "P27-0094",
