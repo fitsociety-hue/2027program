@@ -2,7 +2,7 @@
  * programs.js — 프로그램 찾기 (목록 · 모바일 원탭 카테고리/사업팀 드로어 · 바텀시트 · URL 동기화)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getPrograms, subscribeProgramSync } from '../api.js';
+import { getMeta, getPrograms } from '../api.js';
 import {
   DEFAULT_FILTERS,
   readFiltersFromUrl,
@@ -25,6 +25,19 @@ let draftFilters = { ...filters };
 let sheetCtrl = null;
 let debounceTimer = null;
 let openMobileDrawer = ''; // '' | 'life' | 'team'
+let lastCatalogRefreshAt = 0;
+
+async function silentRefreshCatalog() {
+  if (Date.now() - lastCatalogRefreshAt < 2500) return;
+  lastCatalogRefreshAt = Date.now();
+  try {
+    const res = await getPrograms({ force: true });
+    if (res && Array.isArray(res.programs)) {
+      allPrograms = res.programs;
+      renderResults();
+    }
+  } catch { /* keep current list */ }
+}
 
 const STATUS_OPTIONS = [
   { code: 'OPEN', label: '모집중' },
@@ -415,8 +428,8 @@ function bindEvents() {
   });
 }
 
-async function loadList(force = false, silent = false) {
-  if (force && !silent) {
+async function loadList(force = false) {
+  if (force) {
     allPrograms = null;
     renderResults();
   }
@@ -431,7 +444,7 @@ async function loadList(force = false, silent = false) {
     allPrograms = res.programs;
     renderResults();
   } catch {
-    if (!allPrograms) renderError();
+    renderError();
   }
 }
 
@@ -450,7 +463,14 @@ async function init() {
   renderResults();
 
   await loadList(false);
-  subscribeProgramSync(() => loadList(true, true));
+  lastCatalogRefreshAt = Date.now();
+
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) silentRefreshCatalog();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') silentRefreshCatalog();
+  });
 }
 
 init();

@@ -2,7 +2,7 @@
  * program.js — 프로그램 상세 화면 (program.html?id=P27-0001)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getProgramById, getPrograms, subscribeProgramSync } from '../api.js';
+import { getMeta, getProgramById, getPrograms } from '../api.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import {
   lifecycleInfo,
@@ -379,11 +379,24 @@ async function init() {
     });
     renderDetail(p);
     renderRelated(p);
-    subscribeProgramSync(async () => {
+
+    let lastDetailRefreshAt = Date.now();
+    const silentRefreshDetail = async () => {
+      if (Date.now() - lastDetailRefreshAt < 2500) return;
+      lastDetailRefreshAt = Date.now();
       try {
-        const latest = await getProgramById(id);
-        renderDetail(latest);
-      } catch { /* ignore */ }
+        const freshList = await getPrograms({ force: true });
+        const hit = freshList && Array.isArray(freshList.programs)
+          ? freshList.programs.find(item => item.id === id)
+          : null;
+        if (hit && (!program || hit.displayStatus !== program.displayStatus || hit.canApply !== program.canApply || hit.name !== program.name)) {
+          renderDetail(hit);
+        }
+      } catch { /* keep current detail */ }
+    };
+    window.addEventListener('pageshow', (e) => { if (e.persisted) silentRefreshDetail(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') silentRefreshDetail();
     });
   } catch (err) {
     renderNotFound(err && err.code === 'NOT_FOUND' ? '프로그램을 찾을 수 없어요' : '잠시 연결이 원활하지 않아요');

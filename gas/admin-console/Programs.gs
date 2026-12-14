@@ -164,10 +164,10 @@ function saveProgram(p, expectedUpdatedAt) {
     }
   }
   if (!targetRow) {
-    // 정적 카탈로그(P27-XXXX) 항목을 최초 수정하는 경우 해당 ID 그대로 시트에 자동 생성(Upsert)
-    var seedId = String(p.id).trim();
-    var seedRow = [
-      seedId, status === 'DRAFT' ? 'PUBLISHED' : status, safeCell_(lifecycleNorm), safeCell_(p.name), safeCell_(p.nameShort || ''),
+    // 시트에 아직 해당 ID가 없으면 지정된 ID를 유지한 채 신규 행으로 자동 등록 (정적 카탈로그 → 시트 자연 전환)
+    var fixedId = String(p.id).trim();
+    var seededRow = [
+      fixedId, status === 'DRAFT' ? 'PUBLISHED' : status, safeCell_(lifecycleNorm), safeCell_(p.name), safeCell_(p.nameShort || ''),
       safeCell_(p.summary || ''), safeCell_(p.content || ''), safeCell_(p.easyText || ''),
       safeCell_(p.target || ''), safeCell_(p.targetTags || ''),
       p.ageMin === '' || p.ageMin == null ? '' : Number(p.ageMin),
@@ -175,16 +175,16 @@ function saveProgram(p, expectedUpdatedAt) {
       capVal,
       fmtDateVal_(p.periodStart), fmtDateVal_(p.periodEnd), safeCell_(p.schedule || ''),
       fmtDateVal_(p.recruitStart), fmtDateVal_(p.recruitEnd),
-      safeCell_(team), safeCell_(p.managerName || u.name), safeCell_(p.contactPhone || u.ext || ''),
+      safeCell_(team), safeCell_(p.managerName || u.name || ''), safeCell_(p.contactPhone || u.ext || ''),
       safeCell_(p.contactExt || ''), safeCell_(p.location || ''), safeCell_(p.fee || ''),
       safeCell_(p.imageKey || ''), p.featured ? 'Y' : '',
       p.sortOrder === '' || p.sortOrder == null ? '' : Number(p.sortOrder),
       '', now, u.email, now, u.email, recruitMode
     ];
-    sh.appendRow(seedRow);
+    sh.appendRow(seededRow);
     bumpDataVersion_(ss);
-    logAudit_(u.email, 'UPSERT_CREATE', seedId, p.name + ' (' + recruitMode + ')');
-    return { id: seedId, updatedAt: now };
+    logAudit_(u.email, 'SEED_SAVE', fixedId, p.name + ' (' + recruitMode + ')');
+    return { id: fixedId, updatedAt: now };
   }
   if (!canManageProgram_(u, targetRow)) throw new Error('FORBIDDEN: 담당 권한이 없는 프로그램입니다.');
 
@@ -240,8 +240,8 @@ function setProgramStatus(id, newStatus, reason) {
   throw new Error('프로그램을 찾을 수 없습니다.');
 }
 
-/** 모집 상태 즉시 변경: 모집예정(UPCOMING) / 모집중(OPEN) / 상시모집(ALWAYS) / 모집완료(CLOSED) — 시트에 미존재 시 자동 업서트 지원 */
-function setRecruitMode(id, recruitMode, snapshot) {
+/** 모집 상태 즉시 변경: 모집예정(UPCOMING) / 모집중(OPEN) / 상시모집(ALWAYS) / 모집완료(CLOSED) */
+function setRecruitMode(id, recruitMode, fallbackProgramJson) {
   var u = requireRole_('STAFF');
   var mode = String(recruitMode || '').trim().toUpperCase();
   if (['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(mode) < 0) {
@@ -251,7 +251,6 @@ function setRecruitMode(id, recruitMode, snapshot) {
   var sh = ss.getSheetByName('Programs');
   ensureRecruitModeCol_(sh);
   var rows = readSheetObjects_(ss, 'Programs');
-  var labels = { UPCOMING: '모집예정', OPEN: '모집중', ALWAYS: '상시모집', CLOSED: '모집완료' };
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].id || '').trim() === id) {
       if (!canManageProgram_(u, rows[i])) throw new Error('FORBIDDEN: 담당 권한이 없는 프로그램입니다.');
@@ -259,44 +258,29 @@ function setRecruitMode(id, recruitMode, snapshot) {
       sh.getRange(rows[i]._row, 33).setValue(mode);
       sh.getRange(rows[i]._row, 31).setValue(now);
       sh.getRange(rows[i]._row, 32).setValue(u.email);
-      bumpDataVersion_(ss);
+      var newVer = bumpDataVersion_(ss);
+      var labels = { UPCOMING: '모집예정', OPEN: '모집중', ALWAYS: '상시모집', CLOSED: '모집완료' };
       logAudit_(u.email, 'RECRUIT_MODE', id, rows[i].name + ' -> ' + labels[mode]);
-      return { ok: true, recruitMode: mode, updatedAt: now };
+      return { ok: true, recruitMode: mode, version: newVer };
     }
   }
-  if (snapshot && typeof snapshot === 'object' && String(snapshot.name || '').trim()) {
-    var saved = saveProgram({
-      id: id,
-      status: 'PUBLISHED',
-      lifecycle: Array.isArray(snapshot.lifecycle) ? snapshot.lifecycle.join('|') : (snapshot.lifecycleRaw || snapshot.lifecycle || 'ALL_AGE'),
-      name: snapshot.name,
-      nameShort: snapshot.nameShort || '',
-      summary: snapshot.summary || '',
-      content: snapshot.content || '',
-      easyText: snapshot.easyText || '',
-      target: snapshot.target || '',
-      targetTags: Array.isArray(snapshot.targetTags) ? snapshot.targetTags.join('|') : '',
-      ageMin: snapshot.ageMin,
-      ageMax: snapshot.ageMax,
-      capacity: snapshot.capacity,
-      periodStart: snapshot.periodStart || '',
-      periodEnd: snapshot.periodEnd || '',
-      schedule: snapshot.schedule || snapshot.periodText || '',
-      team: snapshot.teamName || snapshot.team || u.team,
-      managerName: snapshot.managerName || '',
-      contactPhone: snapshot.contactPhone || '',
-      location: snapshot.location || '',
-      fee: snapshot.fee || '',
-      sortOrder: snapshot.sortOrder || '',
-      recruitMode: mode,
-    }, '');
-    return { ok: true, recruitMode: mode, updatedAt: saved.updatedAt };
+  if (fallbackProgramJson) {
+    var fb = typeof fallbackProgramJson === 'string' ? JSON.parse(fallbackProgramJson) : fallbackProgramJson;
+    if (fb && fb.name) {
+      fb.id = id;
+      fb.status = 'PUBLISHED';
+      fb.recruitMode = mode;
+      fb.team = fb.teamName || fb.team || '';
+      if (Array.isArray(fb.lifecycle)) fb.lifecycle = fb.lifecycle.join('|');
+      saveProgram(fb, '');
+      return { ok: true, recruitMode: mode, seeded: true };
+    }
   }
-  throw new Error('프로그램을 찾을 수 없습니다.');
+  throw new Error('프로그램을 찾을 수 없습니다. 먼저 전체 카탈로그 동기화를 실행해 주세요.');
 }
 
-/** 선택한 여러 프로그램의 모집 상태 일괄 변경 (스냅샷 업서트 지원) */
-function bulkSetRecruitMode(ids, recruitMode, snapshots) {
+/** 선택한 여러 프로그램의 모집 상태 일괄 변경 */
+function bulkSetRecruitMode(ids, recruitMode) {
   var u = requireRole_('STAFF');
   var mode = String(recruitMode || '').trim().toUpperCase();
   if (['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(mode) < 0) {
@@ -305,41 +289,27 @@ function bulkSetRecruitMode(ids, recruitMode, snapshots) {
   if (!Array.isArray(ids) || !ids.length) throw new Error('선택된 프로그램이 없습니다.');
   var idSet = {};
   ids.forEach(function (x) { idSet[String(x || '').trim()] = true; });
-  var snapMap = {};
-  if (Array.isArray(snapshots)) {
-    snapshots.forEach(function (s) { if (s && s.id) snapMap[String(s.id).trim()] = s; });
-  }
 
   var ss = getSS_();
   var sh = ss.getSheetByName('Programs');
   ensureRecruitModeCol_(sh);
   var rows = readSheetObjects_(ss, 'Programs');
-  var foundIds = {};
   var now = nowISO_();
   var updated = 0;
   for (var i = 0; i < rows.length; i++) {
     var rid = String(rows[i].id || '').trim();
     if (!idSet[rid]) continue;
-    foundIds[rid] = true;
     if (!canManageProgram_(u, rows[i])) continue;
     sh.getRange(rows[i]._row, 33).setValue(mode);
     sh.getRange(rows[i]._row, 31).setValue(now);
     sh.getRange(rows[i]._row, 32).setValue(u.email);
     updated++;
   }
-  Object.keys(idSet).forEach(function ( targetId ) {
-    if (!foundIds[targetId] && snapMap[targetId]) {
-      try {
-        setRecruitMode(targetId, mode, snapMap[targetId]);
-        updated++;
-      } catch (e) { /* ignore forbidden */ }
-    }
-  });
   if (updated > 0) {
     bumpDataVersion_(ss);
     logAudit_(u.email, 'BULK_RECRUIT_MODE', mode, updated + '건 일괄 변경');
   }
-  return { ok: true, updated: updated, updatedAt: now };
+  return { ok: true, updated: updated };
 }
 
 function duplicateProgram(id) {
@@ -353,4 +323,117 @@ function duplicateProgram(id) {
   src.recruitStart = '';
   src.recruitEnd = '';
   return saveProgram(src);
+}
+
+/** 관리 콘솔용 현재 시트 공개 카탈로그 + 원본 행 수 조회 */
+function getPublicCatalog() {
+  var ss = getSS_();
+  var rows = readSheetObjects_(ss, 'Programs').filter(function (r) {
+    return String(r.status || '') !== 'DELETED' && String(r.name || '').trim() !== '';
+  });
+  var pub = pubGetPrograms_(0);
+  return {
+    sheetRowCount: rows.length,
+    version: pub.version,
+    programs: pub.programs || [],
+  };
+}
+
+/**
+ * 전체 카탈로그(P27-0001 ~ P27-0094 등 고유 ID 보존) 일괄 시드 및 동기화
+ * - 시트가 비어 있을 때 최초 1회 모든 직원이 기본 카탈로그를 시드할 수 있으며,
+ * - 시트에 이미 데이터가 있을 때는 본인 권한(관장·사무국장=전체 / 팀장=소속팀 / 팀원=담당) 범위 내 항목만 안전하게 갱신합니다.
+ */
+function syncFullCatalog(programsInput) {
+  var u = requireRole_('STAFF');
+  var list = typeof programsInput === 'string' ? JSON.parse(programsInput) : programsInput;
+  if (!Array.isArray(list) || !list.length) throw new Error('동기화할 프로그램 목록이 비어 있습니다.');
+
+  var ss = getSS_();
+  var sh = ss.getSheetByName('Programs');
+  if (!sh || sh.getLastRow() === 0) {
+    setupSheetsOn_(ss);
+    sh = ss.getSheetByName('Programs');
+  }
+  ensureRecruitModeCol_(sh);
+
+  var existingRows = readSheetObjects_(ss, 'Programs');
+  var isInitialSeed = existingRows.length === 0;
+  var byId = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var rid = String(existingRows[i].id || '').trim();
+    if (rid) byId[rid] = existingRows[i];
+  }
+
+  var now = nowISO_();
+  var toAppend = [];
+  var updatedCount = 0;
+
+  for (var j = 0; j < list.length; j++) {
+    var p = list[j] || {};
+    var pid = String(p.id || '').trim();
+    var pname = String(p.name || '').trim();
+    if (!pid || !pname) continue;
+
+    var teamName = String(p.teamName || p.team || '').trim();
+    var lifeStr = Array.isArray(p.lifecycle) ? p.lifecycle.join('|') : String(p.lifecycle || 'ALL_AGE');
+    var rm = String(p.recruitMode || p.displayStatus || 'UPCOMING').trim().toUpperCase();
+    if (['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].indexOf(rm) < 0) rm = 'UPCOMING';
+    var rawCap = String(p.capacity == null ? '' : p.capacity).trim();
+    var capCell = (rawCap === '' || rawCap === '-' || rawCap === '0') ? 0 : (/^\d+$/.test(rawCap) ? Number(rawCap) : safeCell_(rawCap));
+    var tagsStr = Array.isArray(p.targetTags) ? p.targetTags.join('|') : String(p.targetTags || '');
+
+    var candidateObj = {
+      team: teamName,
+      contactPhone: String(p.contactPhone || ''),
+      managerName: String(p.managerName || ''),
+      createdBy: String(p.createdBy || ''),
+    };
+
+    var ex = byId[pid];
+    if (!ex) {
+      if (!isInitialSeed && !canManageProgram_(u, candidateObj)) continue;
+      toAppend.push([
+        safeCell_(pid), 'PUBLISHED', safeCell_(lifeStr), safeCell_(pname), safeCell_(p.nameShort || ''),
+        safeCell_(p.summary || ''), safeCell_(p.content || ''), safeCell_(p.easyText || ''),
+        safeCell_(p.target || ''), safeCell_(tagsStr),
+        p.ageMin == null || p.ageMin === '' ? '' : Number(p.ageMin),
+        p.ageMax == null || p.ageMax === '' ? '' : Number(p.ageMax),
+        capCell,
+        fmtDateVal_(p.periodStart), fmtDateVal_(p.periodEnd), safeCell_(p.schedule || p.periodText || ''),
+        fmtDateVal_(p.recruitStart), fmtDateVal_(p.recruitEnd),
+        safeCell_(teamName), safeCell_(p.managerName || ''), safeCell_(p.contactPhone || ''),
+        safeCell_(p.contactExt || ''), safeCell_(p.location || ''), safeCell_(p.fee || ''),
+        safeCell_(p.imageKey || ''), p.featured ? 'Y' : '',
+        p.sortOrder == null || p.sortOrder === '' ? (j + 1) : Number(p.sortOrder),
+        '', now, u.email, now, u.email, rm
+      ]);
+    } else {
+      if (!canManageProgram_(u, ex)) continue;
+      var upd = [
+        ex.id, String(p.status || ex.status || 'PUBLISHED'), safeCell_(lifeStr), safeCell_(pname), safeCell_(p.nameShort || ''),
+        safeCell_(p.summary || ''), safeCell_(p.content || ''), safeCell_(p.easyText || ''),
+        safeCell_(p.target || ''), safeCell_(tagsStr),
+        p.ageMin == null || p.ageMin === '' ? '' : Number(p.ageMin),
+        p.ageMax == null || p.ageMax === '' ? '' : Number(p.ageMax),
+        capCell,
+        fmtDateVal_(p.periodStart), fmtDateVal_(p.periodEnd), safeCell_(p.schedule || p.periodText || ''),
+        fmtDateVal_(p.recruitStart), fmtDateVal_(p.recruitEnd),
+        safeCell_(teamName), safeCell_(p.managerName || ''), safeCell_(p.contactPhone || ''),
+        safeCell_(p.contactExt || ''), safeCell_(p.location || ''), safeCell_(p.fee || ''),
+        safeCell_(p.imageKey || ''), p.featured ? 'Y' : '',
+        p.sortOrder == null || p.sortOrder === '' ? (j + 1) : Number(p.sortOrder),
+        ex.holdReason || '', ex.createdAt || now, ex.createdBy || u.email, now, u.email, rm
+      ];
+      sh.getRange(ex._row, 1, 1, PROG_COLS_.length).setValues([upd]);
+      updatedCount++;
+    }
+  }
+
+  if (toAppend.length > 0) {
+    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, PROG_COLS_.length).setValues(toAppend);
+  }
+  var ver = bumpDataVersion_(ss);
+  logAudit_(u.email, 'SYNC_CATALOG', 'Programs', '추가 ' + toAppend.length + '건 / 갱신 ' + updatedCount + '건 (v' + ver + ')');
+  return { ok: true, added: toAppend.length, updated: updatedCount, version: ver };
 }

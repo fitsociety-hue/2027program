@@ -8,11 +8,22 @@
  * - 하이브리드 동기화: 로컬 즉시 반영 + GAS 클라우드(doPost 배포 시) 자동 연동
  */
 import { CONFIG } from '../config.js';
-import { getPrograms, resolveCategoryCodes, clearApiCache } from '../api.js';
+import {
+  getPrograms,
+  resolveCategoryCodes,
+  clearApiCache,
+  saveLocalPendingPatch,
+  saveLocalPendingPatches,
+  removeLocalPendingPatch,
+  readLocalDeletedSet,
+  saveLocalDeletedSet,
+  clearAllLocalPending,
+  countLocalPending,
+  getCustomGasUrl,
+  setCustomGasUrl,
+} from '../api.js';
 import { escapeHtml } from '../utils/korean.js';
 
-const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
-const KEY_LOCAL_DELETED = 'awl.local.deleted.v1';
 const KEY_STAFF_LIST = 'awl.console.staff.v1';
 const KEY_SESSION = 'awl.console.session.v1';
 const KEY_CLOUD_TOKEN = 'awl.console.cloudtoken.v1';
@@ -59,9 +70,16 @@ const state = {
   page: 'dashboard',
   programs: [],
   cloudOnline: false,
+  cloudSheetSeeded: false,
   cloudToken: '',
   ghConnected: false,
 };
+// 현재 탭 메모리에만 유지되는 재인증용 자격(스토리지 미저장)
+let transientAuth = null;
+
+function getActiveAdminUrl() {
+  return getCustomGasUrl() || CONFIG.ADMIN_URL || CONFIG.API_BASE || '';
+}
 
 function esc(s) {
   return escapeHtml(String(s == null ? '' : s));
@@ -87,14 +105,16 @@ async function hashStaffPin(email, pinStr) {
   return 'sha256:' + await sha256Hex(`${String(email).toLowerCase().trim()}:AWL2027:${String(pinStr)}`);
 }
 
-/** GAS 클라우드 엔드포인트(v3.1 doPost) 비차단 호출 — 미배포 상태면 즉시 null 반환 */
-async function tryCloudRpc(fn, args = [], timeoutMs = 4000) {
-  if (!CONFIG.ADMIN_URL) return null;
+/** GAS 클라우드 엔드포인트(v3.3 doPost) 비차단 호출 — 미배포 상태면 즉시 null 반환 */
+async function tryCloudRpc(fn, args = [], timeoutMs = 4500) {
+  const targetUrl = getActiveAdminUrl();
+  if (!targetUrl) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(CONFIG.ADMIN_URL, {
+    const res = await fetch(targetUrl, {
       method: 'POST',
+      cache: 'no-store',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ token: state.cloudToken || '', fn, args }),
@@ -104,7 +124,10 @@ async function tryCloudRpc(fn, args = [], timeoutMs = 4000) {
     const json = JSON.parse(txt);
     if (json && typeof json.ok === 'boolean') {
       state.cloudOnline = true;
-      if (!json.ok) throw Object.assign(new Error(json.error || '요청 실패'), { fromCloud: true });
+      if (!json.ok) {
+        const errMsg = typeof json.error === 'object' ? (json.error.message || '요청 실패') : (json.error || '요청 실패');
+        throw Object.assign(new Error(errMsg), { fromCloud: true });
+      }
       if (json.data && json.data.token) {
         state.cloudToken = json.data.token;
         try { sessionStorage.setItem(KEY_CLOUD_TOKEN, state.cloudToken); } catch { /* ignore */ }
@@ -120,34 +143,13 @@ async function tryCloudRpc(fn, args = [], timeoutMs = 4000) {
   }
 }
 
-/* ==================== 로컬 저장소 관리 ==================== */
-function loadLocalPrograms() {
-  try {
-    const raw = localStorage.getItem(KEY_LOCAL_PROGRAMS);
-    const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalPrograms(list) {
-  localStorage.setItem(KEY_LOCAL_PROGRAMS, JSON.stringify(list));
-  clearApiCache();
-}
-
+/* ==================== 로컬 변경분(Sparse Patch) 및 세션 관리 ==================== */
 function loadDeletedSet() {
-  try {
-    const raw = localStorage.getItem(KEY_LOCAL_DELETED);
-    const arr = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch {
-    return new Set();
-  }
+  return readLocalDeletedSet();
 }
 
 function saveDeletedSet(set) {
-  localStorage.setItem(KEY_LOCAL_DELETED, JSON.stringify(Array.from(set)));
+  saveLocalDeletedSet(set);
   clearApiCache();
 }
 
@@ -247,16 +249,11 @@ function formatLifeLabel(p) {
   return codes.map(c => LIFE_LABEL_MAP[c] || c).join('·') || '전연령';
 }
 
-function applyRecruitState(p, mode, markDirty = false) {
+function applyRecruitState(p, mode) {
   const rm = ['UPCOMING', 'OPEN', 'ALWAYS', 'CLOSED'].includes(mode) ? mode : 'UPCOMING';
   const canApply = rm === 'OPEN' || rm === 'ALWAYS';
   const applyBlockedReason = rm === 'UPCOMING' ? '모집 예정이에요' : (rm === 'CLOSED' ? '모집이 완료되었어요' : '');
-  const patch = { ...p, recruitMode: rm, displayStatus: rm, canApply, applyBlockedReason };
-  if (markDirty) {
-    patch.updatedAt = new Date().toISOString();
-    patch.dirty = true;
-  }
-  return patch;
+  return { ...p, recruitMode: rm, displayStatus: rm, canApply, applyBlockedReason };
 }
 
 function extractAges(target) {
@@ -441,77 +438,75 @@ function parseSmartCsv(text) {
   return out;
 }
 
-/* ==================== 데이터 로드 & 동기화 ==================== */
+/* ==================== 데이터 로드 & 실시간 클라우드 동기화 ==================== */
 async function checkCloudUnifiedStatus() {
   try {
     state.ghConnected = Boolean(localStorage.getItem(KEY_GH_TOKEN));
   } catch { state.ghConnected = false; }
 
-  if (!CONFIG.ADMIN_URL) return false;
+  const targetUrl = getActiveAdminUrl();
+  if (!targetUrl) { state.cloudOnline = false; return false; }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 3500);
   try {
-    const res = await fetch(`${CONFIG.ADMIN_URL}?action=ping&_t=${Date.now()}`, { redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${targetUrl}${sep}action=ping&_t=${Date.now()}`, { cache: 'no-store', redirect: 'follow', signal: ctrl.signal });
     const txt = await res.text();
     const json = JSON.parse(txt);
     if (json && json.ok === true) {
       state.cloudOnline = true;
-      flushDirtyProgramsToCloud().catch(() => {});
       return true;
     }
-  } catch { /* ignore */ } finally {
+  } catch {
+    state.cloudOnline = false;
+  } finally {
     clearTimeout(timer);
   }
   return state.cloudOnline;
 }
 
-let autoGhTimer = null;
-function scheduleAutoGitHubPublish() {
-  let tok = '';
-  try { tok = localStorage.getItem(KEY_GH_TOKEN) || ''; } catch { tok = ''; }
-  if (!tok) return false;
-  clearTimeout(autoGhTimer);
-  autoGhTimer = setTimeout(() => {
-    publishToGitHubPages(tok, { silentSuccess: false }).catch(err => {
-      toast(`자동 배포 오류: ${err.message}`, true);
-    });
-  }, 2200);
-  return true;
-}
-
-function markIdsCleanInLocal(ids) {
-  const idSet = new Set(Array.isArray(ids) ? ids : [ids]);
-  const updated = state.programs.map(p => idSet.has(p.id) ? { ...p, dirty: false } : p);
-  state.programs = updated;
-  saveLocalPrograms(updated);
-}
-
-async function flushDirtyProgramsToCloud() {
-  if (!state.cloudOnline || !state.cloudToken) return;
-  const dirtyItems = state.programs.filter(p => p && p.dirty);
-  if (!dirtyItems.length) return;
-  for (const item of dirtyItems) {
-    try {
-      await tryCloudRpc('setRecruitMode', [item.id, item.recruitMode || item.displayStatus || 'UPCOMING', item], 5000);
-      markIdsCleanInLocal(item.id);
-    } catch { /* ignore */ }
-  }
-}
-
-async function copyUnifiedGasCode(btnEl) {
-  const orig = btnEl ? btnEl.textContent : '';
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '코드 불러오는 중…'; }
+async function ensureCloudTokenIfPossible() {
+  if (state.cloudToken) return true;
+  if (!transientAuth) return false;
   try {
-    const r = await fetch(`gas/admin-console/ALL_IN_ONE_Code.gs?_t=${Date.now()}`, { cache: 'no-store' });
-    if (!r.ok) throw new Error('코드 파일을 불러오지 못했습니다.');
-    const code = await r.text();
-    await navigator.clipboard.writeText(code);
-    toast('✅ 통합 GAS 코드(v3.3) 전체가 클립보드에 복사되었어요! GAS 편집기 Code.gs에 붙여넣고 [새 버전]으로 배포해 주세요.');
-    if (btnEl) btnEl.textContent = '✅ 복사 완료! (Code.gs에 붙여넣기)';
-    setTimeout(() => { if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; } }, 3500);
-  } catch (err) {
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
-    toast(err.message || '클립보드 복사에 실패했습니다.', true);
+    if (transientAuth.kind === 'master') {
+      const res = await tryCloudRpc('loginMasterAdmin', [transientAuth.id, transientAuth.pw], 3500);
+      return Boolean(res && res.token);
+    }
+    if (transientAuth.kind === 'staff') {
+      const res = await tryCloudRpc('loginStaffWithEmailPin', [transientAuth.email, transientAuth.pin], 3500);
+      return Boolean(res && res.token);
+    }
+  } catch { /* ignore */ }
+  return Boolean(state.cloudToken);
+}
+
+/** 클라우드 시트가 비어 있거나 로컬 미동기화 변경분이 있으면 자동으로 시드/플러시 */
+async function ensureCloudCatalogSeeded({ forceAll = false } = {}) {
+  if (!state.cloudOnline) {
+    const ok = await checkCloudUnifiedStatus();
+    if (!ok) return false;
+  }
+  await ensureCloudTokenIfPossible();
+  if (!state.cloudToken || !state.programs.length) return false;
+
+  if (!forceAll && state.cloudSheetSeeded && countLocalPending() === 0) {
+    return true;
+  }
+
+  try {
+    const info = await tryCloudRpc('getPublicCatalog', [], 5000);
+    const sheetEmpty = !info || Number(info.sheetRowCount || 0) === 0;
+    const hasPending = countLocalPending() > 0;
+    if (forceAll || sheetEmpty || hasPending) {
+      await tryCloudRpc('syncFullCatalog', [JSON.stringify(state.programs)], 20000);
+      clearAllLocalPending();
+      clearApiCache();
+    }
+    state.cloudSheetSeeded = true;
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -579,30 +574,27 @@ async function syncAllToGoogleSheets() {
     toast('동기화할 등록 프로그램이 없습니다.', true);
     return false;
   }
-  const rows = state.programs.map(p => ({
-    lifecycle: formatLifeLabel(p),
-    name: p.name || '',
-    content: p.content || p.summary || '',
-    easyText: p.easyText || '',
-    target: p.target || '',
-    capacity: p.capacity == null ? '' : String(p.capacity),
-    period: p.schedule || p.periodText || '',
-    teamName: p.teamName || p.team || '',
-    contact: [p.managerName, p.contactPhone].filter(Boolean).join(' '),
-    location: p.location || '',
-    fee: p.fee || '',
-    recruitMode: p.recruitMode || p.displayStatus || 'UPCOMING',
-  }));
-  const res = await tryCloudRpc('importPrograms', [JSON.stringify(rows), 'upsert', false, 'console-sync.json', 'PUBLISHED'], 20000);
-  if (!res) {
-    throw new Error('구글 시트 GAS 웹앱에 아직 최신 통합 코드(ALL_IN_ONE_Code.gs v3.2)가 배포되지 않았습니다.');
+  const online = await checkCloudUnifiedStatus();
+  if (!online) {
+    throw new Error('GAS 웹앱에 아직 최신 통합 코드(v3.3)가 배포되지 않았거나 배포 URL이 다릅니다. 아래 [📋 통합 GAS 코드 원클릭 복사] 후 [배포 관리 → 수정 → 새 버전 → 배포]를 진행해 주세요.');
   }
+  await ensureCloudTokenIfPossible();
+  if (!state.cloudToken) {
+    throw new Error('클라우드 인증 토큰이 없습니다. 로그아웃 후 한 번만 다시 로그인해 주세요.');
+  }
+  const res = await tryCloudRpc('syncFullCatalog', [JSON.stringify(state.programs)], 20000);
+  if (!res) {
+    throw new Error('구글 시트 동기화 응답을 받지 못했습니다.');
+  }
+  state.cloudSheetSeeded = true;
+  clearAllLocalPending();
   clearApiCache();
-  toast(`☁️ 구글 시트 동기화 완료! 스마트폰·전체 기기에 ${state.programs.length}개 프로그램이 반영되었습니다.`);
+  await refreshAllPrograms();
+  toast(`☁️ 통합 동기화 완료! PC·모바일 전체 기기에 ${state.programs.length}개 프로그램이 실시간 반영되었습니다.`);
   return true;
 }
 
-async function publishToGitHubPages(tokenInput, { silentSuccess = false } = {}) {
+async function publishToGitHubPages(tokenInput) {
   const token = String(tokenInput || localStorage.getItem(KEY_GH_TOKEN) || '').trim();
   if (!token) throw new Error('GitHub 배포 토큰을 입력해 주세요.');
   const apiUrl = `https://api.github.com/repos/${GH_REPO}/contents/${GH_PROGRAMS_PATH}`;
@@ -611,7 +603,7 @@ async function publishToGitHubPages(tokenInput, { silentSuccess = false } = {}) 
     Authorization: `Bearer ${token}`,
   };
   let sha = '';
-  const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
+  const getRes = await fetch(apiUrl, { headers });
   if (getRes.ok) {
     const cur = await getRes.json();
     sha = cur.sha || '';
@@ -623,7 +615,7 @@ async function publishToGitHubPages(tokenInput, { silentSuccess = false } = {}) 
   const jsonText = JSON.stringify(payload, null, 2) + '\n';
   const b64 = btoa(Array.from(new TextEncoder().encode(jsonText), b => String.fromCharCode(b)).join(''));
   const putBody = {
-    message: `chore(data): auto-sync ${payload.programs.length} programs from admin console`,
+    message: `chore(data): publish ${payload.programs.length} programs for mobile & web`,
     content: b64,
   };
   if (sha) putBody.sha = sha;
@@ -638,53 +630,63 @@ async function publishToGitHubPages(tokenInput, { silentSuccess = false } = {}) 
   }
   try { localStorage.setItem(KEY_GH_TOKEN, token); } catch { /* ignore */ }
   state.ghConnected = true;
-  markIdsCleanInLocal(state.programs.map(p => p.id));
+  clearAllLocalPending();
   clearApiCache();
-  if (!silentSuccess) {
-    toast(`🚀 모바일·전체 홈페이지 실시간 배포 완료! 모든 기기에 ${payload.programs.length}개 프로그램 상태가 자동 반영됩니다.`);
-  }
+  toast(`🚀 모바일·전체 홈페이지 배포 완료! 약 30~60초 뒤 모든 스마트폰에 ${payload.programs.length}개 프로그램이 반영됩니다.`);
 }
 
 function openMobileSyncModal() {
   const root = document.getElementById('modal-root');
   if (!root) return;
   const savedGh = (() => { try { return localStorage.getItem(KEY_GH_TOKEN) || ''; } catch { return ''; } })();
+  const customGas = getCustomGasUrl();
+  const pendingCnt = countLocalPending();
   root.innerHTML = `
     <div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
-      <div class="modal" style="max-width:640px">
+      <div class="modal" style="max-width:680px">
         <div class="page-bar" style="margin-bottom:10px">
-          <h2 id="sync-modal-title" style="margin:0;font-size:20px">📱 스마트폰·전체 이용자 동기화</h2>
+          <h2 id="sync-modal-title" style="margin:0;font-size:20px">🔄 PC · 모바일 실시간 통합 연동 설정</h2>
           <button type="button" class="btn btn--sm" id="sync-modal-close">닫기 ✕</button>
         </div>
         <p style="margin:0 0 14px;font-size:14px;color:var(--gray-600);line-height:1.6">
-          현재 이 콘솔에 등록된 프로그램은 총 <strong>${state.programs.length}개</strong>입니다.
-          스마트폰과 다른 PC 이용자에게도 동일하게 보이도록 아래 방법 중 하나로 전체 반영하실 수 있습니다.
+          현재 등록된 프로그램 <strong>${state.programs.length}개</strong> · 미동기화 로컬 변경 <strong>${pendingCnt}건</strong><br>
+          아래 <strong>방법 1(구글 시트 실시간 연동)</strong>을 1회만 완료하면, 이후 PC나 모바일 어디서 모집상태(<code>모집중·상시모집·모집예정</code>)나 프로그램을 바꾸든 <strong>모든 PC와 스마트폰에 즉시 자동 반영</strong>됩니다.
         </p>
 
-        <div style="padding:14px;border:1px solid var(--blue-200);background:var(--blue-50);border-radius:12px;margin-bottom:12px">
-          <div style="font-weight:700;color:var(--blue-900);margin-bottom:6px">방법 1 · 구글 스프레드시트 실시간 자동 연동 ${state.cloudOnline ? '<span style="color:var(--success-600)">(● 실시간 연결됨)</span>' : '<span style="color:var(--warning-700)">(1회 코드 업데이트 필요)</span>'}</div>
-          <p style="margin:0 0 10px;font-size:13px;color:var(--gray-800);line-height:1.55">
-            ① 아래 <strong>[📋 통합 GAS 코드 원클릭 복사]</strong> 클릭 → ② 구글 시트의 <strong>확장 프로그램 &gt; Apps Script</strong>(<code>Code.gs</code>)에 기존 내용을 지우고 붙여넣기 → ③ 우측 상단 <strong>[배포 &gt; 배포 관리 &gt; 수정(연필) &gt; 버전: 새 버전 &gt; 배포]</strong>를 누르면 이후 모든 모집상태·프로그램 변경이 모바일에 <strong>0.3초 만에 실시간 자동 반영</strong>됩니다!
-          </p>
+        <div style="padding:14px;border:1.5px solid ${state.cloudOnline ? '#BFE3CF' : 'var(--blue-200)'};background:${state.cloudOnline ? 'var(--success-50)' : 'var(--blue-50)'};border-radius:12px;margin-bottom:12px">
+          <div style="font-weight:700;color:var(--blue-900);margin-bottom:6px">
+            방법 1 (권장) · 구글 스프레드시트 실시간 통합 서버 ${state.cloudOnline ? '<span style="color:var(--success-600)">(🟢 실시간 연결됨)</span>' : '<span style="color:var(--warning-700)">(⚠️ GAS 새 버전 배포 필요)</span>'}
+          </div>
+          <ol style="margin:6px 0 10px;padding-left:18px;font-size:13px;color:var(--gray-800);line-height:1.65">
+            <li>아래 <strong>[📋 통합 GAS 코드(v3.3) 원클릭 복사]</strong> 버튼을 누릅니다.</li>
+            <li>구글 앱스 스크립트 편집기의 기존 <code>Code.gs</code> 내용을 모두 지우고 붙여넣은 뒤 저장(<code>Ctrl+S</code>)합니다.</li>
+            <li>우측 상단 <strong>[배포] → [배포 관리] → 연필 아이콘(수정) → 버전: [새 버전] → [배포]</strong>를 클릭합니다.<br>
+              <span style="color:var(--gray-600)">(만약 [새 배포]를 눌러 새 URL이 발급되었다면 아래 주소란에 붙여넣어 주세요.)</span>
+            </li>
+          </ol>
+          <div class="field" style="margin-bottom:10px">
+            <label for="sync-custom-gas" style="font-size:12px">GAS 웹앱 URL (기본 URL 그대로 수정 배포 시 비워 두셔도 됩니다)</label>
+            <input id="sync-custom-gas" class="input" placeholder="${esc(CONFIG.ADMIN_URL)}" value="${esc(customGas)}" style="font-size:13px">
+          </div>
           <div class="btn-row">
-            <button type="button" class="btn btn--sm" id="sync-copy-gas-btn">📋 통합 GAS 코드 원클릭 복사</button>
-            <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">☁️ 구글 시트(모바일)로 지금 전체 전송</button>
+            <button type="button" class="btn btn--sm" id="sync-copy-gas-code">📋 통합 GAS 코드(v3.3) 원클릭 복사</button>
+            <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">🔄 연동 확인 및 PC·모바일 즉시 동기화</button>
           </div>
         </div>
 
         <div style="padding:14px;border:1px solid var(--gray-200);background:var(--gray-50);border-radius:12px;margin-bottom:12px">
-          <div style="font-weight:700;color:var(--gray-900);margin-bottom:6px">방법 2 · GitHub Pages 정적 데이터 원클릭 배포 (GAS 없이도 모든 스마트폰 0.05초 로딩)</div>
+          <div style="font-weight:700;color:var(--gray-900);margin-bottom:6px">방법 2 · GitHub Pages 정적 데이터 직접 배포 (선택)</div>
           <p style="margin:0 0 8px;font-size:13px;color:var(--gray-600);line-height:1.55">
-            GitHub Personal Access Token(<code>fitsociety-hue/2027program</code> Contents 쓰기 권한)을 한 번만 등록하면 버튼 클릭 한 번으로 모든 스마트폰 홈페이지에 즉시 게시됩니다. (토큰은 이 브라우저에만 보관됩니다.)
+            GitHub Personal Access Token(<code>fitsociety-hue/2027program</code> Contents 쓰기 권한)을 입력하면 GAS 없이도 GitHub 서버의 <code>data/programs.json</code>을 직접 갱신합니다.
           </p>
           <div class="btn-row">
             <input id="sync-gh-token" class="input" type="password" placeholder="github_pat_... 또는 ghp_..." value="${esc(savedGh)}" style="flex:1;min-width:200px">
-            <button type="button" class="btn btn--primary btn--sm" id="sync-gh-btn">🚀 GitHub 모바일 즉시 배포</button>
+            <button type="button" class="btn btn--primary btn--sm" id="sync-gh-btn">🚀 GitHub 즉시 배포</button>
           </div>
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--gray-100)">
-          <span style="font-size:13px;color:var(--gray-600)">정적 JSON 파일로 직접 저장하기:</span>
+          <span style="font-size:13px;color:var(--gray-600)">현재 카탈로그 정적 JSON 파일 백업:</span>
           <button type="button" class="btn btn--sm" id="sync-dl-json">📥 programs.json 내려받기</button>
         </div>
       </div>
@@ -693,11 +695,29 @@ function openMobileSyncModal() {
   const close = () => { root.innerHTML = ''; };
   document.getElementById('sync-modal-close').addEventListener('click', close);
   document.getElementById('sync-dl-json').addEventListener('click', downloadProgramsJson);
-  document.getElementById('sync-copy-gas-btn')?.addEventListener('click', e => copyUnifiedGasCode(e.currentTarget));
-  document.getElementById('sync-gas-btn').addEventListener('click', async (e) => {
+  document.getElementById('sync-copy-gas-code').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.textContent = '동기화 중…';
+    try {
+      const res = await fetch('gas/admin-console/ALL_IN_ONE_Code.gs', { cache: 'no-cache' });
+      if (!res.ok) throw new Error('코드 파일을 불러오지 못했습니다.');
+      const code = await res.text();
+      await navigator.clipboard.writeText(code);
+      btn.textContent = '✅ 복사 완료! GAS Code.gs에 붙여넣으세요';
+      toast('통합 GAS 코드(v3.3) 전체가 클립보드에 복사되었습니다!');
+    } catch (err) {
+      toast(err.message || '클립보드 복사에 실패했습니다.', true);
+      btn.textContent = '📋 통합 GAS 코드(v3.3) 원클릭 복사';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('sync-gas-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const customInput = document.getElementById('sync-custom-gas').value.trim();
+    setCustomGasUrl(customInput);
+    btn.disabled = true;
+    btn.textContent = '연동 확인 및 동기화 중…';
     try {
       await syncAllToGoogleSheets();
       close();
@@ -705,7 +725,7 @@ function openMobileSyncModal() {
     } catch (err) {
       toast(err.message, true);
       btn.disabled = false;
-      btn.textContent = '☁️ 구글 시트(모바일)로 지금 전체 전송';
+      btn.textContent = '🔄 연동 확인 및 PC·모바일 즉시 동기화';
     }
   });
   document.getElementById('sync-gh-btn').addEventListener('click', async (e) => {
@@ -720,25 +740,38 @@ function openMobileSyncModal() {
     } catch (err) {
       toast(err.message, true);
       btn.disabled = false;
-      btn.textContent = '🚀 GitHub 모바일 즉시 배포';
+      btn.textContent = '🚀 GitHub 즉시 배포';
     }
   });
 }
 
 async function refreshAllPrograms() {
-  checkCloudUnifiedStatus().catch(() => {});
+  const onlinePromise = checkCloudUnifiedStatus().catch(() => false);
   try {
-    const res = await getPrograms({ force: false });
+    const res = await getPrograms({ force: true });
     state.programs = Array.isArray(res && res.programs) ? res.programs : [];
   } catch {
-    state.programs = loadLocalPrograms();
+    state.programs = [];
+  }
+  const online = await onlinePromise;
+  if (online && state.user) {
+    const synced = await ensureCloudCatalogSeeded();
+    if (synced) {
+      try {
+        const fresh = await getPrograms({ force: true });
+        if (Array.isArray(fresh && fresh.programs) && fresh.programs.length) {
+          state.programs = fresh.programs;
+        }
+      } catch { /* keep state.programs */ }
+    }
   }
 }
 
-function persistProgramMutation(mutatorFn) {
-  const next = mutatorFn(state.programs.slice());
-  state.programs = next;
-  saveLocalPrograms(next);
+/** 개별/배치 변경 시 변경된 항목만 로컬 패치 큐에 기록하고 즉시 UI 상태 반영 */
+function applyProgramChangesLocally(changedItems, nextList) {
+  state.programs = nextList;
+  saveLocalPendingPatches(Array.isArray(changedItems) ? changedItems : [changedItems]);
+  clearApiCache();
 }
 
 function nextLocalId(list) {
@@ -841,16 +874,19 @@ export function renderAdminLogin() {
     btn.textContent = '로그인 중…';
 
     try {
-      const candidateHash = await sha256Hex(`awl2027:master:${id}:${pw}`);
-      if (candidateHash !== MASTER_HASH_HEX) {
-        // 클라우드 GAS에 커스텀 ADMIN_ID/ADMIN_PW가 설정된 경우도 함께 확인
-        const cloudRes = await tryCloudRpc('loginMasterAdmin', [id, pw], 3500);
-        if (!cloudRes || !cloudRes.ok) {
+      let loggedInUser = null;
+      const cloudRes = await tryCloudRpc('loginMasterAdmin', [id, pw], 3000).catch(err => {
+        if (err && err.fromCloud) throw err;
+        return null;
+      });
+      if (cloudRes && cloudRes.ok && cloudRes.user) {
+        loggedInUser = { ...cloudRes.user, isMaster: true };
+      } else {
+        const candidateHash = await sha256Hex(`awl2027:master:${id}:${pw}`);
+        if (candidateHash !== MASTER_HASH_HEX) {
           throw new Error('관리자 아이디 또는 비밀번호가 일치하지 않습니다.');
         }
-        saveSession(cloudRes.user);
-      } else {
-        const masterUser = {
+        loggedInUser = {
           email: 'admin@gde.or.kr',
           name: '총괄관리자',
           position: '관리자',
@@ -859,10 +895,9 @@ export function renderAdminLogin() {
           role: 'SUPER_ADMIN',
           isMaster: true,
         };
-        saveSession(masterUser);
-        // 백그라운드로 클라우드 토큰도 시도 (실패해도 로컬 세션으로 즉시 진입)
-        tryCloudRpc('loginMasterAdmin', [id, pw], 3000).catch(() => {});
       }
+      transientAuth = { kind: 'master', id, pw };
+      saveSession(loggedInUser);
 
       await refreshAllPrograms();
       state.page = 'dashboard';
@@ -916,7 +951,31 @@ function renderStaffLogin(prefillEmail = '') {
 
       const staffList = loadStaffList();
       const found = staffList.find(s => s.email === email);
-      if (found) {
+      let cloudUser = null;
+      try {
+        const cloudRes = await tryCloudRpc('loginStaffWithEmailPin', [email, pin], 3000);
+        if (cloudRes && cloudRes.user) cloudUser = cloudRes.user;
+      } catch (cloudErr) {
+        if (found && /등록되지 않은 이메일/.test(String(cloudErr.message || ''))) {
+          const expected = await hashStaffPin(email, pin);
+          if (found.pinHash !== expected) throw new Error('비밀번호 4자리가 일치하지 않습니다.');
+          const regRes = await tryCloudRpc('registerStaff', [JSON.stringify({
+            email: found.email,
+            name: found.name,
+            position: found.position,
+            team: found.team,
+            ext: found.ext,
+            pin,
+          })], 4000).catch(() => null);
+          if (regRes && regRes.user) cloudUser = regRes.user;
+        } else if (!found) {
+          throw cloudErr;
+        }
+      }
+
+      if (cloudUser) {
+        saveSession(cloudUser);
+      } else if (found) {
         const expected = await hashStaffPin(email, pin);
         if (found.pinHash !== expected) {
           throw new Error('비밀번호 4자리가 일치하지 않습니다.');
@@ -930,12 +989,9 @@ function renderStaffLogin(prefillEmail = '') {
           role: found.role || roleForPosition(found.position),
         });
       } else {
-        const cloudRes = await tryCloudRpc('loginStaffWithEmailPin', [email, pin], 4000);
-        if (!cloudRes || !cloudRes.user) {
-          throw new Error(`등록되지 않은 이메일(${email})입니다. 상단 [👤 직원 회원가입] 탭에서 먼저 가입해 주세요.`);
-        }
-        saveSession(cloudRes.user);
+        throw new Error(`등록되지 않은 이메일(${email})입니다. 상단 [👤 직원 회원가입] 탭에서 먼저 가입해 주세요.`);
       }
+      transientAuth = { kind: 'staff', email, pin };
 
       await refreshAllPrograms();
       state.page = 'dashboard';
@@ -1042,8 +1098,9 @@ function renderStaffSignup() {
       staffList.push(newRecord);
       saveStaffList(staffList);
 
-      // 클라우드 GAS에도 백그라운드 동기화 시도
-      tryCloudRpc('registerStaff', [JSON.stringify({ email, name, position, team, ext, pin })], 3500).catch(() => {});
+      // 클라우드 GAS에도 즉시 가입 동기화 (토큰 확보로 PC·모바일 양쪽 즉시 사용 가능)
+      await tryCloudRpc('registerStaff', [JSON.stringify({ email, name, position, team, ext, pin })], 3500).catch(() => {});
+      transientAuth = { kind: 'staff', email, pin };
 
       saveSession({ email, name, position, team, ext, role });
       await refreshAllPrograms();
@@ -1095,22 +1152,7 @@ function renderShell() {
           <button type="button" class="btn btn--sm" id="logout-btn">🔒 로그아웃 (메인 이동)</button>
         </div>
       </aside>
-      <main class="main">
-        <div id="sync-status-bar" style="margin-bottom:14px;padding:11px 14px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px;${state.cloudOnline || state.ghConnected ? 'background:var(--success-50);border:1px solid #BFE3CF;color:var(--success-600)' : 'background:var(--warning-50);border:1px solid #F5D9A8;color:var(--warning-700)'}">
-          <div>
-            ${state.cloudOnline
-              ? '<strong>🟢 구글 시트 실시간 연동 중</strong> — 모집상태·프로그램 변경 즉시 PC·모바일 전체에 실시간 반영됩니다.'
-              : (state.ghConnected
-                ? '<strong>🟢 GitHub 실시간 자동 배포 연동 중</strong> — 모집상태·프로그램 변경 시 모바일·전체 홈페이지에 자동 반영됩니다.'
-                : '<strong>⚠️ 현재 이 PC 브라우저에만 임시 저장 중</strong> — 스마트폰에도 변경사항이 실시간 자동 반영되도록 우측 버튼으로 1회만 연동해 주세요.')}
-          </div>
-          <div class="btn-row">
-            ${!state.cloudOnline ? '<button type="button" class="btn btn--sm" id="bar-copy-gas-btn">📋 통합 GAS 코드 복사</button>' : ''}
-            <button type="button" class="btn btn--sm btn--primary" id="bar-open-sync-btn">${state.cloudOnline || state.ghConnected ? '동기화 설정' : '📱 실시간 연동 설정'}</button>
-          </div>
-        </div>
-        <div id="view"></div>
-      </main>
+      <main id="view" class="main"></main>
     </div>
     <div id="modal-root"></div>
   `;
@@ -1123,8 +1165,6 @@ function renderShell() {
   });
 
   document.getElementById('mobile-sync-open-btn')?.addEventListener('click', openMobileSyncModal);
-  document.getElementById('bar-open-sync-btn')?.addEventListener('click', openMobileSyncModal);
-  document.getElementById('bar-copy-gas-btn')?.addEventListener('click', e => copyUnifiedGasCode(e.currentTarget));
   document.getElementById('logout-btn').addEventListener('click', () => {
     saveSession(null);
     window.location.href = 'index.html';
@@ -1135,6 +1175,8 @@ function renderShell() {
   else if (state.page === 'profile') renderProfileView();
   else if (state.page === 'staff' && isSuper) renderStaffView();
   else renderDashboardView(isSuper, isTeamAdmin);
+
+  document.getElementById('banner-sync-btn')?.addEventListener('click', openMobileSyncModal);
 }
 
 function recruitSelectHtml(id, mode) {
@@ -1151,33 +1193,35 @@ function recruitSelectHtml(id, mode) {
 
 function bindRecruitSelects(container, onAfterChange) {
   container.querySelectorAll('[data-rm-id]').forEach(sel => {
-    sel.addEventListener('change', () => {
+    sel.addEventListener('change', async () => {
       const id = sel.dataset.rmId;
       const mode = sel.value;
       sel.className = `select rm-select rm-select--${mode}`;
       let targetProg = null;
-      persistProgramMutation(list => list.map(p => {
+      const nextList = state.programs.map(p => {
         if (p.id !== id) return p;
-        targetProg = applyRecruitState(p, mode, true);
+        targetProg = applyRecruitState(p, mode);
         return targetProg;
-      }));
-
-      const ghAuto = scheduleAutoGitHubPublish();
-      tryCloudRpc('setRecruitMode', [id, mode, targetProg], 5000)
-        .then(res => {
-          if (res) {
-            markIdsCleanInLocal(id);
-            toast(`☁️ [${RM_LABELS[mode]}] 변경 완료! PC·모바일 전체에 실시간 반영되었어요.`);
-          } else if (ghAuto) {
-            toast(`🚀 [${RM_LABELS[mode]}] 변경 완료! 모바일 홈페이지에 자동 배포 중입니다.`);
-          } else {
-            toast(`[${RM_LABELS[mode]}] 변경됨 (이 PC 저장 · 모바일 자동 반영은 상단 [실시간 연동 설정] 1회 필요)`);
-          }
-        })
-        .catch(() => {
-          if (!ghAuto) toast(`[${RM_LABELS[mode]}] 변경됨 (이 PC 저장 · 모바일 자동 반영은 상단 [실시간 연동 설정] 1회 필요)`);
-        });
+      });
+      if (!targetProg) return;
+      applyProgramChangesLocally(targetProg, nextList);
       if (onAfterChange) onAfterChange();
+
+      try {
+        await ensureCloudCatalogSeeded();
+        const res = await tryCloudRpc('setRecruitMode', [id, mode, JSON.stringify(targetProg)], 6000);
+        if (res && res.ok) {
+          removeLocalPendingPatch(id);
+          clearApiCache();
+          toast(`☁️ [${RM_LABELS[mode]}] 변경 완료! (PC·모바일 실시간 반영됨)`);
+          if (onAfterChange) onAfterChange();
+          return;
+        }
+      } catch (err) {
+        toast(`클라우드 저장 오류: ${err.message}`, true);
+        return;
+      }
+      toast(`💻 이 기기에 [${RM_LABELS[mode]}] 임시 저장됨 (모바일 동시 반영은 상단 [통합 연동 설정] 확인)`);
     });
   });
 }
@@ -1222,7 +1266,19 @@ function renderDashboardView(isSuper, isTeamAdmin) {
     </div>
   ` : '';
 
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC와 모바일에서 변경 사항이 즉시 동시 반영됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 현재 GAS 웹앱이 구버전이라 이 기기에만 임시 저장 중입니다${pendingCnt ? ` (미동기화 변경 ${pendingCnt}건)` : ''}. [1분 통합 연동 설정]을 완료하면 PC·모바일이 실시간 자동 연동됩니다.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
   view.innerHTML = `
+    ${syncBannerHtml}
     <div class="page-bar">
       <div>
         <h1>${scopeTitle}</h1>
@@ -1317,7 +1373,19 @@ function renderProgramsView(isSuper, isTeamAdmin) {
   const initTeam = state.filterTeam || '';
   state.filterTeam = '';
 
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC와 모바일에서 변경 사항이 즉시 동시 반영됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 현재 GAS 웹앱이 구버전이라 이 기기에만 임시 저장 중입니다${pendingCnt ? ` (미동기화 변경 ${pendingCnt}건)` : ''}. [1분 통합 연동 설정]을 완료하면 PC·모바일이 실시간 자동 연동됩니다.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
   view.innerHTML = `
+    ${syncBannerHtml}
     <div class="page-bar">
       <div><h1>프로그램 관리 <small style="font-size:14px;color:var(--gray-600);font-weight:600">(${esc(scopeLabel)} · 자세히 보기)</small></h1></div>
       <div class="btn-row">
@@ -1448,41 +1516,69 @@ function renderProgramsView(isSuper, isTeamAdmin) {
   document.getElementById('pm-rm').addEventListener('change', renderTable);
 
   view.querySelectorAll('[data-bulk-rm]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const ids = Array.from(view.querySelectorAll('input[data-row-chk]:checked')).map(c => c.dataset.rowChk);
       if (!ids.length) return;
       const mode = btn.dataset.bulkRm;
       const idSet = new Set(ids);
-      const snapshots = [];
-      persistProgramMutation(list => list.map(p => {
+      const changed = [];
+      const nextList = state.programs.map(p => {
         if (!idSet.has(p.id)) return p;
-        const nextP = applyRecruitState(p, mode, true);
-        snapshots.push(nextP);
-        return nextP;
-      }));
-      scheduleAutoGitHubPublish();
-      tryCloudRpc('bulkSetRecruitMode', [ids, mode, snapshots], 6000)
-        .then(res => { if (res) markIdsCleanInLocal(ids); })
-        .catch(() => {});
-      toast(`${ids.length}개 프로그램을 [${RM_LABELS[mode]}](으)로 일괄 변경했어요.`);
+        const uProg = applyRecruitState(p, mode);
+        changed.push(uProg);
+        return uProg;
+      });
+      applyProgramChangesLocally(changed, nextList);
       renderTable();
+
+      try {
+        await ensureCloudCatalogSeeded();
+        const res = await tryCloudRpc('bulkSetRecruitMode', [ids, mode], 8000);
+        if (res && res.ok) {
+          ids.forEach(id => removeLocalPendingPatch(id));
+          clearApiCache();
+          toast(`☁️ ${ids.length}개 프로그램을 [${RM_LABELS[mode]}](으)로 일괄 변경했어요. (PC·모바일 실시간 반영)`);
+          return;
+        }
+      } catch (err) {
+        toast(`클라우드 일괄 저장 오류: ${err.message}`, true);
+        return;
+      }
+      toast(`💻 이 기기에 ${ids.length}개 프로그램 [${RM_LABELS[mode]}] 임시 저장됨`);
     });
   });
 
-  document.getElementById('pm-bulk-del').addEventListener('click', () => {
+  document.getElementById('pm-bulk-del').addEventListener('click', async () => {
     const ids = Array.from(view.querySelectorAll('input[data-row-chk]:checked')).map(c => c.dataset.rowChk);
     if (!ids.length || !confirm(`선택한 ${ids.length}개 프로그램을 삭제할까요?`)) return;
     const idSet = new Set(ids);
     const delSet = loadDeletedSet();
-    state.programs.filter(p => idSet.has(p.id)).forEach(p => {
+    const toDelete = state.programs.filter(p => idSet.has(p.id));
+    toDelete.forEach(p => {
       delSet.add(p.id);
       delSet.add(normProgramKey(p.name, p.teamName || p.team, p.lifecycle || p.lifecycleRaw));
-      tryCloudRpc('setProgramStatus', [p.id, 'DELETED', ''], 3500).catch(() => {});
+      removeLocalPendingPatch(p.id);
     });
     saveDeletedSet(delSet);
-    persistProgramMutation(list => list.filter(p => !idSet.has(p.id)));
-    toast(`${ids.length}개 프로그램을 삭제했어요.`);
+    state.programs = state.programs.filter(p => !idSet.has(p.id));
     renderTable();
+
+    await ensureCloudCatalogSeeded();
+    let cloudDelOk = 0;
+    for (const p of toDelete) {
+      const r = await tryCloudRpc('setProgramStatus', [p.id, 'DELETED', ''], 4000).catch(() => null);
+      if (r && r.ok) cloudDelOk++;
+    }
+    if (cloudDelOk === toDelete.length && toDelete.length > 0) {
+      toDelete.forEach(p => {
+        delSet.delete(p.id);
+        delSet.delete(normProgramKey(p.name, p.teamName || p.team, p.lifecycle || p.lifecycleRaw));
+      });
+      saveDeletedSet(delSet);
+      toast(`☁️ ${ids.length}개 프로그램을 삭제했어요. (PC·모바일 실시간 반영)`);
+    } else {
+      toast(`${ids.length}개 프로그램을 삭제했어요.`);
+    }
   });
 
   document.getElementById('pm-new-btn').addEventListener('click', () => openProgramModal(null, renderTable));
@@ -1522,17 +1618,28 @@ function bindEditDeleteButtons(container, onDone) {
     });
   });
   container.querySelectorAll('[data-del-prog]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const hit = state.programs.find(p => p.id === btn.dataset.delProg);
       if (!hit || !confirm(`‘${hit.name}’ 프로그램을 삭제할까요?`)) return;
       const delSet = loadDeletedSet();
+      const key = normProgramKey(hit.name, hit.teamName || hit.team, hit.lifecycle || hit.lifecycleRaw);
       delSet.add(hit.id);
-      delSet.add(normProgramKey(hit.name, hit.teamName || hit.team, hit.lifecycle || hit.lifecycleRaw));
+      delSet.add(key);
+      removeLocalPendingPatch(hit.id);
       saveDeletedSet(delSet);
-      persistProgramMutation(list => list.filter(p => p.id !== hit.id));
-      tryCloudRpc('setProgramStatus', [hit.id, 'DELETED', ''], 3500).catch(() => {});
-      toast('프로그램을 삭제했어요.');
+      state.programs = state.programs.filter(p => p.id !== hit.id);
       if (onDone) onDone();
+
+      await ensureCloudCatalogSeeded();
+      const r = await tryCloudRpc('setProgramStatus', [hit.id, 'DELETED', ''], 4500).catch(() => null);
+      if (r && r.ok) {
+        delSet.delete(hit.id);
+        delSet.delete(key);
+        saveDeletedSet(delSet);
+        toast('☁️ 프로그램을 삭제했어요. (PC·모바일 실시간 반영)');
+      } else {
+        toast('프로그램을 삭제했어요.');
+      }
     });
   });
 }
@@ -1620,7 +1727,7 @@ function openProgramModal(prog, onSaved) {
   document.getElementById('pm-modal-close').addEventListener('click', close);
   document.getElementById('pm-modal-cancel').addEventListener('click', close);
 
-  document.getElementById('pm-modal-form').addEventListener('submit', (e) => {
+  document.getElementById('pm-modal-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const obj = {};
@@ -1628,28 +1735,42 @@ function openProgramModal(prog, onSaved) {
     if (!obj.teamName) obj.teamName = curTeam;
 
     if (isEdit) {
-      const updated = { ...buildProgramObject({ ...p, ...obj, id: p.id }, p.sortOrder || 1, curLife, obj.teamName), updatedAt: new Date().toISOString(), dirty: true };
-      persistProgramMutation(list => list.map(item => item.id === p.id ? updated : item));
-      scheduleAutoGitHubPublish();
-      tryCloudRpc('saveProgram', [{ ...updated, status: 'PUBLISHED' }, ''], 5000)
-        .then(res => { if (res) markIdsCleanInLocal(p.id); })
-        .catch(() => {});
-      toast(`‘${updated.name}’ 수정 내용을 저장했어요.`);
+      const updated = buildProgramObject({ ...p, ...obj, id: p.id }, p.sortOrder || 1, curLife, obj.teamName);
+      applyProgramChangesLocally(updated, state.programs.map(item => item.id === p.id ? updated : item));
+      close();
+      if (onSaved) onSaved();
+
+      await ensureCloudCatalogSeeded();
+      const cloudPayload = { ...updated, status: 'PUBLISHED', team: updated.teamName, lifecycle: updated.lifecycle.join('|') };
+      const res = await tryCloudRpc('saveProgram', [cloudPayload, ''], 6000).catch(() => null);
+      if (res && res.id) {
+        removeLocalPendingPatch(updated.id);
+        clearApiCache();
+        toast(`☁️ ‘${updated.name}’ 수정 저장 완료! (PC·모바일 실시간 반영)`);
+      } else {
+        toast(`‘${updated.name}’ 수정 내용을 저장했어요.`);
+      }
     } else {
       const newId = nextLocalId(state.programs);
-      const created = { ...buildProgramObject({ ...obj, id: newId }, state.programs.length + 1, obj.lifecycle, obj.teamName), updatedAt: new Date().toISOString(), dirty: true, localAdded: true };
+      const created = buildProgramObject({ ...obj, id: newId }, state.programs.length + 1, obj.lifecycle, obj.teamName);
       const delSet = loadDeletedSet();
       delSet.delete(normProgramKey(created.name, created.teamName, created.lifecycle));
       saveDeletedSet(delSet);
-      persistProgramMutation(list => [...list, created]);
-      scheduleAutoGitHubPublish();
-      tryCloudRpc('saveProgram', [{ ...created, status: 'PUBLISHED' }, ''], 5000)
-        .then(res => { if (res) markIdsCleanInLocal(created.id); })
-        .catch(() => {});
-      toast(`‘${created.name}’ 프로그램을 등록했어요.`);
+      applyProgramChangesLocally(created, [...state.programs, created]);
+      close();
+      if (onSaved) onSaved();
+
+      await ensureCloudCatalogSeeded();
+      const cloudPayload = { ...created, id: created.id, status: 'PUBLISHED', team: created.teamName, lifecycle: created.lifecycle.join('|') };
+      const res = await tryCloudRpc('saveProgram', [cloudPayload, ''], 6000).catch(() => null);
+      if (res && res.id) {
+        removeLocalPendingPatch(created.id);
+        clearApiCache();
+        toast(`☁️ ‘${created.name}’ 프로그램 등록 완료! (PC·모바일 실시간 반영)`);
+      } else {
+        toast(`‘${created.name}’ 프로그램을 등록했어요.`);
+      }
     }
-    close();
-    if (onSaved) onSaved();
   });
 }
 
@@ -1659,7 +1780,19 @@ function renderCsvView() {
   let parsedRows = [];
   let currentFileName = '';
 
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC와 모바일에서 변경 사항이 즉시 동시 반영됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 현재 GAS 웹앱이 구버전이라 이 기기에만 임시 저장 중입니다${pendingCnt ? ` (미동기화 변경 ${pendingCnt}건)` : ''}. [1분 통합 연동 설정]을 완료하면 PC·모바일이 실시간 자동 연동됩니다.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
   view.innerHTML = `
+    ${syncBannerHtml}
     <div class="page-bar">
       <h1>CSV 자동 일괄 등록</h1>
       <div class="btn-row">
@@ -1739,6 +1872,7 @@ function renderCsvView() {
 
     const delSet = loadDeletedSet();
     const results = [];
+    const changedPatches = [];
     let added = 0;
     let updated = 0;
     let dupSkipped = 0;
@@ -1781,6 +1915,7 @@ function renderCsvView() {
         const prev = existingList[exIdx];
         const nextObj = buildProgramObject(r, prev.sortOrder || (exIdx + 1), lastLife, lastTeam);
         existingList[exIdx] = applyRecruitState({ ...nextObj, id: prev.id }, prev.recruitMode || nextObj.recruitMode || 'UPCOMING');
+        changedPatches.push(existingList[exIdx]);
         delSet.delete(prev.id);
         delSet.delete(key);
         updated++;
@@ -1789,6 +1924,7 @@ function renderCsvView() {
         maxIdNum++;
         const newId = `P27-${String(maxIdNum).padStart(4, '0')}`;
         const created = buildProgramObject({ ...r, id: newId }, existingList.length + 1, lastLife, lastTeam);
+        changedPatches.push(created);
         delSet.delete(newId);
         delSet.delete(key);
         existingKeys.set(key, existingList.length);
@@ -1800,9 +1936,10 @@ function renderCsvView() {
 
     if (!dryRun) {
       saveDeletedSet(delSet);
-      persistProgramMutation(() => existingList);
-      scheduleAutoGitHubPublish();
-      tryCloudRpc('importPrograms', [JSON.stringify(parsedRows), mode, false, currentFileName, 'PUBLISHED'], 15000).catch(() => {});
+      if (changedPatches.length) {
+        applyProgramChangesLocally(changedPatches, existingList);
+        ensureCloudCatalogSeeded({ forceAll: true }).catch(() => {});
+      }
       if (pasteEl) pasteEl.value = '';
     }
 
@@ -1892,7 +2029,19 @@ function renderProfileView() {
     return;
   }
 
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC와 모바일에서 변경 사항이 즉시 동시 반영됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 현재 GAS 웹앱이 구버전이라 이 기기에만 임시 저장 중입니다${pendingCnt ? ` (미동기화 변경 ${pendingCnt}건)` : ''}. [1분 통합 연동 설정]을 완료하면 PC·모바일이 실시간 자동 연동됩니다.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
   view.innerHTML = `
+    ${syncBannerHtml}
     <div class="page-bar"><h1>내 정보 · 비밀번호 설정</h1></div>
     <div class="card" style="max-width:620px">
       <form id="pf-form">
@@ -1968,7 +2117,19 @@ function renderProfileView() {
 function renderStaffView() {
   const view = document.getElementById('view');
   const list = loadStaffList();
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC와 모바일에서 변경 사항이 즉시 동시 반영됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 현재 GAS 웹앱이 구버전이라 이 기기에만 임시 저장 중입니다${pendingCnt ? ` (미동기화 변경 ${pendingCnt}건)` : ''}. [1분 통합 연동 설정]을 완료하면 PC·모바일이 실시간 자동 연동됩니다.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
   view.innerHTML = `
+    ${syncBannerHtml}
     <div class="page-bar"><h1>가입 직원 관리 (${list.length}명)</h1></div>
     <div class="card">
       ${list.length ? `
@@ -2018,15 +2179,27 @@ function renderStaffView() {
 }
 
 /* ==================== 초기화 ==================== */
+let lastConsoleSyncAt = Date.now();
 async function init() {
   const saved = loadSession();
   if (saved) {
     state.user = saved;
     await refreshAllPrograms();
+    lastConsoleSyncAt = Date.now();
     renderShell();
   } else {
     renderAdminLogin();
   }
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !state.user) return;
+    if (document.getElementById('modal-root')?.innerHTML.trim()) return;
+    if (state.page === 'csv') return;
+    if (Date.now() - lastConsoleSyncAt < 4000) return;
+    lastConsoleSyncAt = Date.now();
+    await refreshAllPrograms();
+    renderShell();
+  });
 }
 
 init();

@@ -1,20 +1,27 @@
 /**
- * api.js — 3계층 실시간 데이터 연동 클라이언트
- * [1계층: 정적 기본 카탈로그(data/programs.json)] + [2계층: 클라우드 DB(GAS Google Sheets)] + [3계층: 기기 미동기화 편집분]
+ * api.js — GAS 공개 API 클라이언트 + 클라우드 우선 실시간 SWR + 변경분(Sparse Patch) 병합 + 정적 JSON 안전망
  * 개인정보는 절대 localStorage에 저장하지 않으며, 공개 프로그램/메타 데이터만 캐시합니다.
  */
 import { CONFIG } from './config.js';
 
 const KEY_PROGRAMS = 'awl.programs.v1';
 const KEY_META = 'awl.meta.v1';
-const KEY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
+const KEY_LEGACY_LOCAL_PROGRAMS = 'awl.local.programs.v1';
+const KEY_LOCAL_PATCHES = 'awl.local.patches.v3';
 const KEY_LOCAL_DELETED = 'awl.local.deleted.v1';
+const KEY_CUSTOM_GAS_URL = 'awl.custom.gas.url.v1';
 const KEY_RESET_VER = 'awl.reset.ver';
-const CURRENT_RESET_VER = '2027-cache-20261209-v3';
+const KEY_API_COOLDOWN = 'awl.api.cooldown.v1';
 
-// 공개 API 캐시(KEY_PROGRAMS, KEY_META)만 1회 갱신하고, 관리자가 수정한 KEY_LOCAL_PROGRAMS는 절대 지우지 않음!
+const API_COOLDOWN_MS = 15000; // 원격 GAS 미응답 시 15초간만 재요청 생략 (빠른 페이지 이동 + 배포 직후 신속 복구)
+const MIN_RECHECK_MS = 1500;   // 동일 세션 내 즉시 백그라운드 최신 버전 재검증 기준 (1.5초)
+const CURRENT_RESET_VER = '2027-sync-20261214-v3';
+
+// 구버전 전체 배열 로컬 덤프 및 오래된 캐시를 1회 정리해 PC·모바일 기준 카탈로그를 100% 일치시킴
 try {
   if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY_RESET_VER) !== CURRENT_RESET_VER) {
+    localStorage.removeItem(KEY_LEGACY_LOCAL_PROGRAMS);
+    localStorage.removeItem(KEY_LOCAL_DELETED);
     localStorage.removeItem(KEY_PROGRAMS);
     localStorage.removeItem(KEY_META);
     localStorage.setItem(KEY_RESET_VER, CURRENT_RESET_VER);
@@ -59,7 +66,7 @@ export function resolveCategoryCodes(raw) {
   return out.length ? out : ['ALL_AGE'];
 }
 
-function normalizeProgramRecord(p) {
+export function normalizeProgramRecord(p) {
   if (!p || typeof p !== 'object') return p;
   const fixedLife = p.lifecycleRaw
     ? resolveCategoryCodes(p.lifecycleRaw)
@@ -94,26 +101,6 @@ function normalizeProgramRecord(p) {
   return { ...base, recruitMode: 'UPCOMING', displayStatus: 'UPCOMING', canApply: false, applyBlockedReason: p.applyBlockedReason || '모집 예정이에요' };
 }
 
-function readLocalAdminPrograms() {
-  try {
-    const raw = localStorage.getItem(KEY_LOCAL_PROGRAMS);
-    const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr.map(normalizeProgramRecord) : [];
-  } catch {
-    return [];
-  }
-}
-
-function readLocalDeletedSet() {
-  try {
-    const raw = localStorage.getItem(KEY_LOCAL_DELETED);
-    const arr = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch {
-    return new Set();
-  }
-}
-
 export function normMatchKey(p) {
   const n = String(p.name || '').replace(/\s+/g, '').toLowerCase();
   const t = normalizeTeamLabel(p.teamName || p.team).replace(/\s+/g, '').toLowerCase();
@@ -123,46 +110,116 @@ export function normMatchKey(p) {
   return `${n}||${t}||${life0}`;
 }
 
-/** [1계층: 정적 기본 카탈로그] + [2계층: 클라우드 시트 실시간 데이터] 유기적 병합 */
-function mergeBaseAndCloud(baseList, cloudList, cloudDeletedIds = []) {
-  const base = (Array.isArray(baseList) ? baseList : []).map(normalizeProgramRecord);
-  const cloud = (Array.isArray(cloudList) ? cloudList : []).map(normalizeProgramRecord);
-  const delSet = new Set(Array.isArray(cloudDeletedIds) ? cloudDeletedIds : []);
-
-  if (!cloud.length && !delSet.size) return base;
-  if (!base.length) return cloud.filter(c => !delSet.has(c.id));
-
-  const cloudById = new Map();
-  const cloudByKey = new Map();
-  for (const c of cloud) {
-    if (c.id) cloudById.set(c.id, c);
-    cloudByKey.set(normMatchKey(c), c);
+/* ==================== 미동기화 로컬 변경분(Sparse Patch) 관리 ==================== */
+export function readLocalPendingPatches() {
+  try {
+    const raw = localStorage.getItem(KEY_LOCAL_PATCHES);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.map(normalizeProgramRecord) : [];
+  } catch {
+    return [];
   }
-
-  const usedCloudIds = new Set();
-  const out = [];
-  for (const bp of base) {
-    if (delSet.has(bp.id)) continue;
-    const hit = cloudById.get(bp.id) || cloudByKey.get(normMatchKey(bp));
-    if (hit) {
-      if (hit.id) usedCloudIds.add(hit.id);
-      out.push(normalizeProgramRecord({ ...bp, ...hit, id: hit.id || bp.id }));
-    } else {
-      out.push(bp);
-    }
-  }
-  for (const c of cloud) {
-    if (c.id && usedCloudIds.has(c.id)) continue;
-    if (delSet.has(c.id)) continue;
-    out.push(c);
-  }
-  return out;
 }
 
-/** [1+2계층 서버 목록] 위에 [3계층: 이 브라우저의 최신/미동기화 변경분] 병합 (다른 기기의 더 최신 클라우드 변경분은 자동 수용!) */
+function writeLocalPendingPatches(list) {
+  try {
+    if (!list || !list.length) localStorage.removeItem(KEY_LOCAL_PATCHES);
+    else localStorage.setItem(KEY_LOCAL_PATCHES, JSON.stringify(list));
+  } catch { /* ignore */ }
+}
+
+export function saveLocalPendingPatch(prog) {
+  if (!prog) return;
+  saveLocalPendingPatches([prog]);
+}
+
+export function saveLocalPendingPatches(progs) {
+  if (!Array.isArray(progs) || !progs.length) return;
+  const cur = readLocalPendingPatches();
+  const byId = new Map();
+  const byKey = new Map();
+  cur.forEach((item, idx) => {
+    if (item.id) byId.set(item.id, idx);
+    byKey.set(normMatchKey(item), idx);
+  });
+  for (const rawItem of progs) {
+    const item = normalizeProgramRecord(rawItem);
+    const k = normMatchKey(item);
+    const hitIdx = (item.id && byId.has(item.id)) ? byId.get(item.id) : (byKey.has(k) ? byKey.get(k) : -1);
+    if (hitIdx >= 0) {
+      cur[hitIdx] = item;
+    } else {
+      const nextIdx = cur.length;
+      cur.push(item);
+      if (item.id) byId.set(item.id, nextIdx);
+      byKey.set(k, nextIdx);
+    }
+  }
+  writeLocalPendingPatches(cur);
+}
+
+export function removeLocalPendingPatch(id, matchKey = '') {
+  const cur = readLocalPendingPatches();
+  if (!cur.length) return;
+  const next = cur.filter(item => {
+    if (id && item.id === id) return false;
+    if (matchKey && normMatchKey(item) === matchKey) return false;
+    return true;
+  });
+  writeLocalPendingPatches(next);
+}
+
+export function readLocalDeletedSet() {
+  try {
+    const raw = localStorage.getItem(KEY_LOCAL_DELETED);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveLocalDeletedSet(set) {
+  try {
+    const arr = Array.from(set || []);
+    if (!arr.length) localStorage.removeItem(KEY_LOCAL_DELETED);
+    else localStorage.setItem(KEY_LOCAL_DELETED, JSON.stringify(arr));
+  } catch { /* ignore */ }
+}
+
+export function clearAllLocalPending() {
+  try {
+    localStorage.removeItem(KEY_LOCAL_PATCHES);
+    localStorage.removeItem(KEY_LOCAL_DELETED);
+    localStorage.removeItem(KEY_LEGACY_LOCAL_PROGRAMS);
+  } catch { /* ignore */ }
+}
+
+export function countLocalPending() {
+  return readLocalPendingPatches().length + readLocalDeletedSet().size;
+}
+
+/* ==================== 커스텀 GAS 엔드포인트(새 배포 URL 교체 지원) ==================== */
+export function getCustomGasUrl() {
+  try {
+    return String(localStorage.getItem(KEY_CUSTOM_GAS_URL) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setCustomGasUrl(url) {
+  const clean = String(url || '').trim();
+  try {
+    if (!clean) localStorage.removeItem(KEY_CUSTOM_GAS_URL);
+    else localStorage.setItem(KEY_CUSTOM_GAS_URL, clean);
+  } catch { /* ignore */ }
+  clearApiCache();
+}
+
 function mergeWithLocal(serverList) {
   const normalizedServer = (Array.isArray(serverList) ? serverList : []).map(normalizeProgramRecord);
-  const local = readLocalAdminPrograms();
+  const local = readLocalPendingPatches();
   const deleted = readLocalDeletedSet();
   if (!local.length && !deleted.size) return normalizedServer;
 
@@ -177,15 +234,10 @@ function mergeWithLocal(serverList) {
   const out = [];
   for (const sp of normalizedServer) {
     if (deleted.has(sp.id) || deleted.has(normMatchKey(sp))) continue;
-    const lv = localById.get(sp.id) || localByKey.get(normMatchKey(sp));
-    if (lv) {
-      usedLocalIds.add(lv.id);
-      // 로컬 항목이 미동기화(dirty) 상태이거나 서버보다 최신 수정시각일 때만 로컬 우선, 다른 기기에서 클라우드가 더 최신으로 바뀌었으면 클라우드 우선!
-      const serverNewer = !lv.dirty && sp.updatedAt && lv.updatedAt && String(sp.updatedAt) > String(lv.updatedAt);
-      const merged = serverNewer
-        ? normalizeProgramRecord({ ...lv, ...sp, id: sp.id, dirty: false })
-        : normalizeProgramRecord({ ...sp, ...lv, id: sp.id });
-      out.push(merged);
+    const override = localById.get(sp.id) || localByKey.get(normMatchKey(sp));
+    if (override) {
+      usedLocalIds.add(override.id);
+      out.push(normalizeProgramRecord({ ...sp, ...override, id: sp.id }));
     } else {
       out.push(sp);
     }
@@ -193,12 +245,14 @@ function mergeWithLocal(serverList) {
   for (const item of local) {
     if (usedLocalIds.has(item.id)) continue;
     if (deleted.has(item.id) || deleted.has(normMatchKey(item))) continue;
-    // 신규 로컬 추가 항목만 반영
-    if (item.dirty || item.localAdded || !normalizedServer.length) {
-      out.push(item);
-    }
+    out.push(item);
   }
   return out;
+}
+
+function catalogDigest(list) {
+  if (!Array.isArray(list)) return '';
+  return list.map(p => `${p.id}:${p.displayStatus || p.recruitMode}:${p.name}:${p.schedule || ''}:${p.capacity || ''}`).join('|');
 }
 
 let fallbackMetaPromise = null;
@@ -222,24 +276,27 @@ function readCache(key) {
 function writeCache(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify({ ...value, savedAt: Date.now() }));
-  } catch { /* ignore */ }
+  } catch {
+    // 스토리지 가득 참/프라이빗 모드 무시
+  }
 }
 
-function getApiEndpoints() {
+export function getApiEndpoints() {
+  const custom = getCustomGasUrl();
   return Array.from(new Set(
-    [CONFIG.ADMIN_URL, CONFIG.API_BASE]
+    [custom, CONFIG.ADMIN_URL, CONFIG.API_BASE]
       .map(u => String(u || '').trim())
       .filter(Boolean)
   ));
 }
 
-async function request(url, init = {}, { timeout = 8000, retries = 0 } = {}) {
+async function request(url, init = {}, { timeout = 9000, retries = 0 } = {}) {
   let lastErr;
   for (let i = 0; i <= retries; i++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
-      const res = await fetch(url, { redirect: 'follow', cache: 'no-store', ...init, signal: ctrl.signal });
+      const res = await fetch(url, { cache: 'no-store', redirect: 'follow', ...init, signal: ctrl.signal });
       const text = await res.text();
       let json;
       try {
@@ -266,9 +323,34 @@ async function request(url, init = {}, { timeout = 8000, retries = 0 } = {}) {
   throw lastErr;
 }
 
-function racePublicGet(querySuffix, opts = { timeout: 8000, retries: 0 }) {
+function isRemoteInCooldown() {
+  try {
+    const until = Number(sessionStorage.getItem(KEY_API_COOLDOWN) || 0);
+    return until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function markRemoteCooldown() {
+  try {
+    sessionStorage.setItem(KEY_API_COOLDOWN, String(Date.now() + API_COOLDOWN_MS));
+  } catch { /* ignore */ }
+}
+
+function clearRemoteCooldown() {
+  try {
+    sessionStorage.removeItem(KEY_API_COOLDOWN);
+  } catch { /* ignore */ }
+}
+
+/** 여러 공개 API 엔드포인트(커스텀 URL, ADMIN_URL, API_BASE) 중 가장 먼저 정상 JSON 응답을 주는 쪽을 즉시 채택 */
+function racePublicGet(querySuffix, opts = { timeout: 8000, retries: 0 }, { bypassCooldown = false } = {}) {
   const bases = getApiEndpoints();
   if (!bases.length) return Promise.reject(Object.assign(new Error('API 주소가 설정되지 않았습니다.'), { code: 'NO_API' }));
+  if (!bypassCooldown && isRemoteInCooldown()) {
+    return Promise.reject(Object.assign(new Error('원격 API 일시 대기 중'), { code: 'COOLDOWN' }));
+  }
 
   const sep = querySuffix.includes('?') ? '&' : '?';
   const bustedSuffix = `${querySuffix}${sep}_t=${Date.now()}`;
@@ -282,6 +364,7 @@ function racePublicGet(querySuffix, opts = { timeout: 8000, retries: 0 }) {
     bases.forEach(base => {
       request(`${base}${bustedSuffix}`, {}, opts)
         .then(data => {
+          clearRemoteCooldown();
           if (!settled) {
             settled = true;
             resolve(data);
@@ -295,6 +378,7 @@ function racePublicGet(querySuffix, opts = { timeout: 8000, retries: 0 }) {
           pending -= 1;
           if (pending === 0 && !settled) {
             settled = true;
+            if (!firstBusinessErr) markRemoteCooldown();
             reject(firstBusinessErr || lastErr);
           }
         });
@@ -302,6 +386,7 @@ function racePublicGet(querySuffix, opts = { timeout: 8000, retries: 0 }) {
   });
 }
 
+/** 로컬 폴백 메타(API 장애 시에도 모바일/PC UI가 절대 깨지지 않도록) */
 export async function loadFallbackMeta() {
   if (!fallbackMetaPromise) {
     fallbackMetaPromise = fetch('data/fallback-meta.json')
@@ -311,33 +396,34 @@ export async function loadFallbackMeta() {
   return fallbackMetaPromise;
 }
 
+/** 정적 폴백 프로그램 목록(data/programs.json) */
 export async function loadFallbackPrograms({ bustCache = false } = {}) {
   if (bustCache) fallbackProgramsPromise = null;
   if (!fallbackProgramsPromise) {
-    const url = bustCache ? `data/programs.json?_t=${Date.now()}` : 'data/programs.json';
-    fallbackProgramsPromise = fetch(url, { cache: 'no-store' })
+    const url = bustCache ? `data/programs.json?v=${Date.now()}` : 'data/programs.json';
+    fallbackProgramsPromise = fetch(url, { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : null))
       .then(json => ({
         version: Number(json && json.version) || 0,
-        updatedAt: String((json && json.updatedAt) || ''),
         programs: Array.isArray(json && json.programs) ? json.programs.map(normalizeProgramRecord) : [],
       }))
-      .catch(() => ({ version: 0, updatedAt: '', programs: [] }));
+      .catch(() => ({ version: 0, programs: [] }));
   }
   return fallbackProgramsPromise;
 }
 
+/** 공개 메타 정보 가져오기 (SWR) */
 export async function getMeta({ onUpdate, force = false } = {}) {
   const cached = readCache(KEY_META);
   const fallback = await loadFallbackMeta();
   const initial = (cached && cached.data) || fallback;
 
-  const isFresh = CONFIG.REVALIDATE_MS > 0 && cached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
+  const isFresh = cached && (Date.now() - cached.savedAt < CONFIG.REVALIDATE_MS);
   if (!force && isFresh && initial) return initial;
 
   const fetcher = () => {
     if (!inflightMeta) {
-      inflightMeta = racePublicGet('?action=meta', { timeout: 8000, retries: 0 })
+      inflightMeta = racePublicGet('?action=meta', { timeout: 8000, retries: 0 }, { bypassCooldown: force })
         .then(data => {
           const merged = { ...(fallback || {}), ...(data || {}) };
           writeCache(KEY_META, { data: merged });
@@ -360,87 +446,88 @@ export async function getMeta({ onUpdate, force = false } = {}) {
   }
 }
 
-function computeSignature(list) {
-  return (Array.isArray(list) ? list : [])
-    .map(p => `${p.id}:${p.displayStatus || p.recruitMode}:${p.name}:${p.updatedAt || ''}`)
-    .join('|');
-}
-
 /**
- * 전체 공개 프로그램 목록 가져오기 (0.02초 즉시 렌더링 + 3계층 실시간 백그라운드 동기화)
+ * 전체 공개 프로그램 목록 가져오기 (즉시 캐시 표시 + 실시간 클라우드/정적 백그라운드 재검증)
+ * - 클라우드(GAS)에 등록된 최신 상태가 있으면 최우선으로 반영해 PC·모바일이 실시간 통합 운영됩니다.
+ * - 캐시가 있어도 1.5초 이상 지났으면 항상 서버/정적 버전을 재확인하여 모집상태 변경이 즉시 반영됩니다.
  */
 export async function getPrograms({ onUpdate, force = false } = {}) {
   if (force) fallbackProgramsPromise = null;
   const cached = readCache(KEY_PROGRAMS);
   const hasCached = !!(cached && Array.isArray(cached.programs) && cached.programs.length > 0);
+  const prevMerged = hasCached ? mergeWithLocal(cached.programs) : null;
+  const prevSig = prevMerged ? catalogDigest(prevMerged) : '';
 
-  let fastInitialList = hasCached ? cached.programs : null;
-  let fastVer = hasCached ? (cached.version || 0) : 0;
-  if (!fastInitialList && !force) {
-    const fbFast = await loadFallbackPrograms({ bustCache: false });
-    if (fbFast.programs.length) {
-      fastInitialList = fbFast.programs;
-      fastVer = fbFast.version || 1;
-      writeCache(KEY_PROGRAMS, { version: fastVer, programs: fastInitialList });
-    }
-  }
-
-  const initialMerged = fastInitialList ? mergeWithLocal(fastInitialList) : null;
-  const initialSig = initialMerged ? computeSignature(initialMerged) : '';
-
-  const fetchLatest = (baselineSig) => {
+  const fetchLatest = () => {
     if (!inflightPrograms) {
-      inflightPrograms = (async () => {
-        const fb = await loadFallbackPrograms({ bustCache: true });
-        try {
-          const cloudData = await racePublicGet('?action=programs&v=0', { timeout: 8000, retries: 0 });
-          const cloudList = Array.isArray(cloudData && cloudData.programs) ? cloudData.programs : [];
-          const cloudDel = Array.isArray(cloudData && cloudData.deletedIds) ? cloudData.deletedIds : [];
-          const serverCombined = mergeBaseAndCloud(fb.programs, cloudList, cloudDel);
-          const ver = Math.max(Number(cloudData && cloudData.version) || 0, fb.version || 0);
-          if (serverCombined.length) {
-            writeCache(KEY_PROGRAMS, { version: ver, programs: serverCombined });
+      const v = force ? 0 : (cached && cached.version ? cached.version : 0);
+      inflightPrograms = racePublicGet(`?action=programs&v=${v}`, { timeout: 9000, retries: 0 }, { bypassCooldown: force })
+        .then(async (data) => {
+          if (data && data.notModified && hasCached) {
+            writeCache(KEY_PROGRAMS, { version: cached.version, programs: cached.programs, source: 'cloud' });
+            return { programs: mergeWithLocal(cached.programs), version: cached.version, fromCache: true, notModified: true, source: 'cloud' };
           }
-          const finalPrograms = mergeWithLocal(serverCombined);
-          return {
-            programs: finalPrograms,
-            version: ver,
-            fromCache: false,
-            cloudActive: true,
-            changed: computeSignature(finalPrograms) !== baselineSig,
-          };
-        } catch {
+          let list = Array.isArray(data && data.programs) ? data.programs : [];
+          let ver = Number(data && data.version) || 0;
+          let source = 'cloud';
+          if (!list.length) {
+            const fb = await loadFallbackPrograms({ bustCache: true });
+            if (fb.programs.length) {
+              list = fb.programs;
+              ver = fb.version || ver;
+              source = 'static';
+            }
+          }
+          if (list.length) writeCache(KEY_PROGRAMS, { version: ver, programs: list, source });
+          return { programs: mergeWithLocal(list), version: ver, fromCache: false, source };
+        })
+        .catch(async () => {
+          // 클라우드 연결 일시 실패 시: 이미 클라우드에서 받은 최신 캐시가 있으면 정적 파일로 덮어쓰지 않고 보존!
+          if (hasCached && cached.source === 'cloud' && !force) {
+            return {
+              programs: prevMerged,
+              version: cached.version || 0,
+              fromCache: true,
+              notModified: true,
+              source: 'cloud-cache',
+            };
+          }
+          const fb = await loadFallbackPrograms({ bustCache: true });
+          const nextMerged = mergeWithLocal(fb.programs);
+          const sameData = hasCached && catalogDigest(nextMerged) === prevSig;
           if (fb.programs.length) {
-            writeCache(KEY_PROGRAMS, { version: fb.version || 1, programs: fb.programs });
+            writeCache(KEY_PROGRAMS, { version: fb.version || 1, programs: fb.programs, source: 'static' });
           }
-          const finalPrograms = mergeWithLocal(fb.programs);
           return {
-            programs: finalPrograms,
+            programs: nextMerged,
             version: fb.version || 0,
             fromCache: true,
             fallback: true,
-            cloudActive: false,
-            changed: computeSignature(finalPrograms) !== baselineSig,
+            notModified: Boolean(sameData),
+            source: 'static',
           };
-        }
-      })().finally(() => { inflightPrograms = null; });
+        })
+        .finally(() => { inflightPrograms = null; });
     }
     return inflightPrograms;
   };
 
-  if (initialMerged && !force) {
-    fetchLatest(initialSig)
+  if (hasCached && !force) {
+    fetchLatest()
       .then(res => {
-        if (res && res.changed && onUpdate) onUpdate(res);
+        if (!res || !onUpdate) return;
+        if (!res.notModified || catalogDigest(res.programs) !== prevSig) {
+          onUpdate(res);
+        }
       })
       .catch(() => {});
-    return { programs: initialMerged, version: fastVer, fromCache: true };
+    return { programs: prevMerged, version: cached.version || 0, fromCache: true };
   }
 
-  return await fetchLatest(initialSig);
+  return await fetchLatest();
 }
 
-/** 단건 프로그램 조회 (3계층 병합 결과에서 우선 조회하여 목록·상세·신청 상태 100% 일치 보장) */
+/** 단건 프로그램 조회 (로컬 변경분 → 캐시 즉시 반환 + 서버 최신 상태 백그라운드 갱신 → 정적 programs.json 폴백) */
 export async function getProgramById(id, { onUpdate } = {}) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw Object.assign(new Error('프로그램 정보가 없어요.'), { code: 'NOT_FOUND' });
@@ -448,41 +535,49 @@ export async function getProgramById(id, { onUpdate } = {}) {
   if (readLocalDeletedSet().has(cleanId)) {
     throw Object.assign(new Error('삭제된 프로그램이에요.'), { code: 'NOT_FOUND' });
   }
+  const localHit = readLocalPendingPatches().find(p => p.id === cleanId);
 
-  const res = await getPrograms({
-    onUpdate: (fresh) => {
-      if (!onUpdate || !fresh || !Array.isArray(fresh.programs)) return;
-      const updatedHit = fresh.programs.find(p => p.id === cleanId);
-      if (updatedHit) onUpdate(updatedHit);
-    },
-  });
-  const hit = (res.programs || []).find(p => p.id === cleanId);
-  if (hit) return hit;
+  const cached = readCache(KEY_PROGRAMS);
+  const cachedHit = cached && Array.isArray(cached.programs)
+    ? cached.programs.map(normalizeProgramRecord).find(p => p.id === cleanId)
+    : null;
+  const initialHit = localHit || cachedHit;
 
-  throw Object.assign(new Error('프로그램을 찾을 수 없어요.'), { code: 'NOT_FOUND' });
+  const fetchOne = () => racePublicGet(`?action=program&id=${encodeURIComponent(cleanId)}`, { timeout: 9000, retries: 0 })
+    .then(fresh => {
+      const norm = normalizeProgramRecord(fresh);
+      const pendingOverride = readLocalPendingPatches().find(p => p.id === cleanId);
+      return pendingOverride ? normalizeProgramRecord({ ...norm, ...pendingOverride, id: cleanId }) : norm;
+    });
+
+  if (initialHit) {
+    fetchOne()
+      .then(fresh => {
+        if (fresh && onUpdate && catalogDigest([fresh]) !== catalogDigest([initialHit])) {
+          onUpdate(fresh);
+        }
+      })
+      .catch(() => {});
+    return initialHit;
+  }
+
+  try {
+    return await fetchOne();
+  } catch (err) {
+    const fb = await loadFallbackPrograms();
+    const fbHit = fb.programs.find(p => p.id === cleanId);
+    if (fbHit) return fbHit;
+    if (err && err.code === 'NOT_FOUND') throw err;
+    throw Object.assign(new Error('프로그램을 찾을 수 없어요.'), { code: 'NOT_FOUND' });
+  }
 }
 
+/** 홈 등에서 목록 데이터를 백그라운드로 미리 받아두기 */
 export function prefetchPrograms() {
   getPrograms().catch(() => {});
 }
 
-/** 탭 복귀(모바일 화면 켜짐/탭 전환) 및 다른 탭 편집(storage) 시 실시간 자동 갱신 구독 */
-export function subscribeProgramSync(onRefresh) {
-  if (typeof window === 'undefined' || typeof onRefresh !== 'function') return;
-  let lastCheck = Date.now();
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastCheck > 1500) {
-      lastCheck = Date.now();
-      onRefresh();
-    }
-  });
-  window.addEventListener('storage', (e) => {
-    if (!e.key || e.key === KEY_LOCAL_PROGRAMS || e.key === KEY_LOCAL_DELETED || e.key === KEY_PROGRAMS) {
-      onRefresh();
-    }
-  });
-}
-
+/** 프로그램 참여 희망 신청 전송 (POST text/plain — 활성 통합 GAS로 자동 전환, 중복 전송 없음) */
 export async function submitApplication(payload, hp, t0) {
   const bases = getApiEndpoints();
   const init = {
@@ -503,8 +598,10 @@ export async function submitApplication(payload, hp, t0) {
   throw lastErr || new Error('신청 서버에 연결하지 못했습니다.');
 }
 
+/** 캐시 수동 비우기 */
 export function clearApiCache() {
   fallbackProgramsPromise = null;
+  clearRemoteCooldown();
   try {
     localStorage.removeItem(KEY_PROGRAMS);
     localStorage.removeItem(KEY_META);

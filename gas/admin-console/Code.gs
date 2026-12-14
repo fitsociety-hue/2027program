@@ -61,6 +61,8 @@ function apiDispatch(token, fnName, argsJson) {
     setProgramStatus: setProgramStatus,
     setRecruitMode: setRecruitMode,
     bulkSetRecruitMode: bulkSetRecruitMode,
+    syncFullCatalog: syncFullCatalog,
+    getPublicCatalog: getPublicCatalog,
     duplicateProgram: duplicateProgram,
     listApplications: listApplications,
     getApplication: getApplication,

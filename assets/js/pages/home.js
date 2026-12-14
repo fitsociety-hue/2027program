@@ -2,7 +2,7 @@
  * home.js — 홈 화면 (index.html)
  */
 import { CONFIG } from '../config.js';
-import { getMeta, getPrograms, subscribeProgramSync } from '../api.js';
+import { getMeta, getPrograms } from '../api.js';
 import { resolveTeamName } from '../store.js';
 import { initChrome } from '../components/a11y-toolbar.js';
 import { renderProgramCard, renderSkeletonCards } from '../components/card.js';
@@ -11,6 +11,20 @@ import { telHref } from '../utils/format.js';
 
 let currentMeta = null;
 let currentPrograms = null;
+let lastHomeRefreshAt = 0;
+
+async function silentRefreshPrograms() {
+  if (Date.now() - lastHomeRefreshAt < 2500) return;
+  lastHomeRefreshAt = Date.now();
+  try {
+    const res = await getPrograms({ force: true });
+    if (res && Array.isArray(res.programs)) {
+      currentPrograms = res.programs;
+      renderBentoAndOpen(currentPrograms);
+      renderTeams(currentMeta, currentPrograms);
+    }
+  } catch { /* keep current display */ }
+}
 
 function renderLifecycles(meta) {
   const el = document.getElementById('lifecycle-grid');
@@ -179,7 +193,7 @@ async function loadPrograms(force = false) {
     renderBentoAndOpen(currentPrograms);
     renderTeams(currentMeta, currentPrograms);
   } catch {
-    if (!currentPrograms) renderLoadError();
+    renderLoadError();
   }
 }
 
@@ -201,7 +215,14 @@ async function init() {
   renderTeams(meta, currentPrograms);
 
   await loadPrograms(false);
-  subscribeProgramSync(() => loadPrograms(true));
+  lastHomeRefreshAt = Date.now();
+
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) silentRefreshPrograms();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') silentRefreshPrograms();
+  });
 }
 
 init();
