@@ -15,13 +15,14 @@ const KEY_API_COOLDOWN = 'awl.api.cooldown.v1';
 
 const API_COOLDOWN_MS = 15000; // 원격 GAS 미응답 시 15초간만 재요청 생략 (빠른 페이지 이동 + 배포 직후 신속 복구)
 const MIN_RECHECK_MS = 1500;   // 동일 세션 내 즉시 백그라운드 최신 버전 재검증 기준 (1.5초)
-const CURRENT_RESET_VER = '2027-sync-20261214-v3';
+const CURRENT_RESET_VER = '2027-sync-20261214-v4';
 
-// 구버전 전체 배열 로컬 덤프 및 오래된 캐시를 1회 정리해 PC·모바일 기준 카탈로그를 100% 일치시킴
+// 구버전 전체 배열 로컬 덤프 및 오래된 캐시를 1회 정리해 PC·모바일 모두 신규 통합 GAS 서버(v4)로 즉시 연결
 try {
   if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY_RESET_VER) !== CURRENT_RESET_VER) {
     localStorage.removeItem(KEY_LEGACY_LOCAL_PROGRAMS);
     localStorage.removeItem(KEY_LOCAL_DELETED);
+    localStorage.removeItem(KEY_CUSTOM_GAS_URL);
     localStorage.removeItem(KEY_PROGRAMS);
     localStorage.removeItem(KEY_META);
     localStorage.setItem(KEY_RESET_VER, CURRENT_RESET_VER);

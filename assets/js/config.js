@@ -4,12 +4,11 @@
  * 스프레드시트 ID, 웹훅 URL, 관리자 이메일은 Apps Script 쪽에만 저장합니다.
  */
 export const CONFIG = Object.freeze({
-  /** 공개 API (GAS 웹앱 A · 액세스: 모든 사용자) */
-  API_BASE: 'https://script.google.com/macros/s/AKfycbyU27gAQaWAAk_gaJx91zCdU4cv-1QJMmmlECapFNW8k2TV4cUid-4-0suVXXqIEBSE/exec',
+  /** 공개 API (통합 GAS 웹앱 v3.4 · 액세스: 모든 사용자) */
+  API_BASE: 'https://script.google.com/macros/s/AKfycbzzdMWUOeltM9tVuClbI5CYF1q28AMd5GzCHN5eJIMVSB8_iHta-8dPzF9nsIqVf6G5/exec',
 
-  /** 직원용 관리 콘솔 (GAS 웹앱 B · 액세스: 강동어울림복지관의 모든 사용자)
-   *  배포 후 URL을 입력하면 하단 '직원 로그인' 링크가 나타납니다. 비워 두면 링크가 숨겨집니다. */
-  ADMIN_URL: 'https://script.google.com/macros/s/AKfycbyo2-F5-gX6Sbtk8oipFTFjuuQYh109Dx846JskdAsrU3kHAbgmHWV2aB-4FfLeOPne/exec',
+  /** 직원용 관리 콘솔 및 실시간 동기화 서버 (통합 GAS 웹앱 v3.4 · 액세스: 모든 사용자) */
+  ADMIN_URL: 'https://script.google.com/macros/s/AKfycbzzdMWUOeltM9tVuClbI5CYF1q28AMd5GzCHN5eJIMVSB8_iHta-8dPzF9nsIqVf6G5/exec',
 
   ORG_NAME: '강동어울림복지관',
   ORG_PHONE: '02-478-0741',
