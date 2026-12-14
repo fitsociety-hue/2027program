@@ -1,4 +1,4 @@
-// 강동어울림 통합 웹앱(관리 콘솔 + 모바일/PC 실시간 통합 API) v3.3 — Code.gs 하나에 전체 붙여넣기
+// 강동어울림 통합 웹앱(관리 콘솔 + 모바일/PC 실시간 통합 API + 온라인 신청) v3.4 — Code.gs 하나에 전체 붙여넣기
 // ===== Util.gs =====
 /**
  * Util.gs — 관리 콘솔 공통 유틸리티
@@ -1248,6 +1248,14 @@ function syncFullCatalog(programsInput) {
 /**
  * Applications.gs — 신청 목록(마스킹) · 상세(열람 로그 기록) · 상태 변경(챗 스레드 알림) · 내보내기
  */
+function canAccessApplication_(u, a) {
+  if (u.role === 'SUPER_ADMIN') return true;
+  if (String(a.assignee || '').toLowerCase().trim() === u.email) return true;
+  var aTeam = String(a.team || '').trim();
+  if (u.team && aTeam === u.team) return true;
+  return false;
+}
+
 function listApplications(filter) {
   var u = requireRole_('STAFF');
   var ss = getSS_();
@@ -1255,7 +1263,7 @@ function listApplications(filter) {
   var f = filter || {};
 
   return rows.filter(function (a) {
-    if (u.role !== 'SUPER_ADMIN' && String(a.team || '').trim() !== u.team) return false;
+    if (!canAccessApplication_(u, a)) return false;
     if (f.team && String(a.team || '').trim() !== f.team) return false;
     if (f.status === 'PENDING_ONLY') {
       if (a.status !== 'NEW' && a.status !== 'CHECKING') return false;
@@ -1290,7 +1298,7 @@ function getApplication(appId) {
   var rows = readSheetObjects_(ss, 'Applications');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].appId || '').trim() === appId) {
-      assertTeamScope_(u, String(rows[i].team || '').trim());
+      if (!canAccessApplication_(u, rows[i])) throw new Error('FORBIDDEN: 소속팀 또는 담당 신청 내역만 열람할 수 있습니다.');
       // 개인정보 열람 감사 로그 기록 (필수)
       logAudit_(u.email, 'VIEW_PII', appId, rows[i].programName);
       var a = rows[i];
@@ -1309,7 +1317,7 @@ function updateApplication(appId, patch) {
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].appId || '').trim() === appId) {
       var a = rows[i];
-      assertTeamScope_(u, String(a.team || '').trim());
+      if (!canAccessApplication_(u, a)) throw new Error('FORBIDDEN: 소속팀 또는 담당 신청 내역만 변경할 수 있습니다.');
       var now = nowISO_();
       var newStatus = patch.status || a.status;
       var newAssignee = patch.assignee !== undefined ? patch.assignee : (a.assignee || u.email);
@@ -2317,15 +2325,24 @@ function pubSubmitApplication_(body) {
   if (body.hp && String(body.hp).trim() !== '') {
     throw pubApiError_('VALIDATION', '정상적인 신청 요청이 아닙니다.');
   }
-  var t0 = Number(body.t0 || 0);
-  if (t0 && (Date.now() - t0) < 3000) {
-    throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+  if (body.elapsedMs !== undefined) {
+    if (Number(body.elapsedMs) < 1200) {
+      throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
+  } else {
+    var t0 = Number(body.t0 || 0);
+    if (t0 && t0 <= Date.now() && (Date.now() - t0) < 1500) {
+      throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
   }
 
   var p = body.payload || {};
   var programId = String(p.programId || '').trim();
   var name = String(p.name || '').trim();
-  var phone = String(p.phone || '').replace(/\D/g, '');
+  var rawPhone = String(p.phone || '').trim();
+  var phone = rawPhone.replace(/\D/g, '');
+  if (rawPhone.indexOf('+82') === 0 && phone.indexOf('82') === 0) phone = '0' + phone.slice(2);
+  else if (phone.indexOf('8210') === 0 && phone.length >= 11) phone = '0' + phone.slice(2);
   var birthDate = fmtDateVal_(p.birthDate);
   var hasDisability = String(p.hasDisability || '').trim().toUpperCase();
   var disabilityType = String(p.disabilityType || '').trim();
@@ -2333,7 +2350,10 @@ function pubSubmitApplication_(body) {
   var applicantType = String(p.applicantType || 'SELF').trim().toUpperCase();
   var inquiry = String(p.inquiry || '').trim().slice(0, 500);
   var guardianName = String(p.guardianName || '').trim();
-  var guardianPhone = String(p.guardianPhone || '').replace(/\D/g, '');
+  var rawGPhone = String(p.guardianPhone || '').trim();
+  var guardianPhone = rawGPhone.replace(/\D/g, '');
+  if (rawGPhone.indexOf('+82') === 0 && guardianPhone.indexOf('82') === 0) guardianPhone = '0' + guardianPhone.slice(2);
+  else if (guardianPhone.indexOf('8210') === 0 && guardianPhone.length >= 11) guardianPhone = '0' + guardianPhone.slice(2);
   var guardianRelation = String(p.guardianRelation || '').trim();
   var consentPrivacy = String(p.consentPrivacy || '').trim().toUpperCase();
   var consentSensitive = String(p.consentSensitive || '').trim().toUpperCase();
@@ -2372,9 +2392,31 @@ function pubSubmitApplication_(body) {
   if (String(settings.APPLY_OPEN || 'Y').toUpperCase() === 'N') {
     throw pubApiError_('CLOSED', '현재 온라인 신청을 잠시 중단하고 있어요. 전화로 문의해 주세요.');
   }
-  var prog = pubGetProgram_(programId);
-  if (!prog.canApply) {
-    throw pubApiError_('CLOSED', prog.applyBlockedReason || '현재 신청할 수 없는 프로그램이에요.');
+  var prog = null;
+  try {
+    prog = pubGetProgram_(programId);
+  } catch (e) {
+    prog = null;
+  }
+  if (prog) {
+    if (!prog.canApply) {
+      throw pubApiError_('CLOSED', prog.applyBlockedReason || '현재 신청할 수 없는 프로그램이에요.');
+    }
+  } else {
+    var sheetProgRows = readSheetObjects_(ss, 'Programs').filter(function (r) {
+      return String(r.status || '') !== 'DELETED' && String(r.name || '').trim() !== '';
+    });
+    if (sheetProgRows.length > 0) {
+      throw pubApiError_('NOT_FOUND', '프로그램을 찾을 수 없습니다.');
+    }
+    prog = {
+      id: programId,
+      name: String(p.programName || programId).trim().slice(0, 100),
+      team: String(p.programTeam || '강동어울림복지관').trim().slice(0, 40),
+      teamName: String(p.programTeam || '강동어울림복지관').trim().slice(0, 40),
+      contactPhone: String(p.programPhone || settings.ORG_PHONE || '02-478-0741').trim().slice(0, 30),
+      canApply: true,
+    };
   }
 
   var cache = CacheService.getScriptCache();
@@ -2401,7 +2443,12 @@ function pubSubmitApplication_(body) {
 
   try {
     var sh = ss.getSheetByName('Applications');
+    if (!sh || sh.getLastRow() === 0) {
+      setupSheetsOn_(ss);
+      sh = ss.getSheetByName('Applications');
+    }
     if (!sh) throw pubApiError_('SERVER', '신청 저장소를 찾을 수 없습니다.');
+    ensureSheetCols_(sh, 26);
 
     var prefix = 'A' + today.slice(2, 4) + '-' + today.slice(5, 7) + today.slice(8, 10) + '-';
     var lastRow = sh.getLastRow();

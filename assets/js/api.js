@@ -577,25 +577,45 @@ export function prefetchPrograms() {
   getPrograms().catch(() => {});
 }
 
-/** 프로그램 참여 희망 신청 전송 (POST text/plain — 활성 통합 GAS로 자동 전환, 중복 전송 없음) */
-export async function submitApplication(payload, hp, t0) {
+/** 프로그램 참여 희망 신청 전송 (POST text/plain — 활성 통합 GAS로 자동 전환, 중복 전송 없음, 친절한 한국어 오류 변환) */
+export async function submitApplication(payload, hp, elapsedMs) {
   const bases = getApiEndpoints();
+  if (!bases.length) {
+    throw Object.assign(
+      new Error('온라인 접수 서버 주소가 아직 연결되지 않았습니다. 전화로 문의해 주세요.'),
+      { code: 'ENDPOINT_UNAVAILABLE' }
+    );
+  }
   const init = {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: 'apply', payload, hp: hp || '', t0 }),
+    body: JSON.stringify({
+      action: 'apply',
+      payload,
+      hp: hp || '',
+      elapsedMs: Math.max(0, Number(elapsedMs) || 0),
+    }),
   };
   let lastErr = null;
   for (let i = 0; i < bases.length; i++) {
     try {
-      return await request(bases[i], init, { retries: 0, timeout: 20000 });
+      return await request(bases[i], init, { retries: 0, timeout: 22000 });
     } catch (err) {
       lastErr = err;
       const isEndpointUnusable = !err || err.code === 'BAD_RESPONSE' || err.name === 'TypeError' || err.name === 'AbortError';
       if (!isEndpointUnusable) throw err;
     }
   }
-  throw lastErr || new Error('신청 서버에 연결하지 못했습니다.');
+  if (lastErr && lastErr.name === 'AbortError') {
+    throw Object.assign(
+      new Error('응답 시간이 초과되었어요. 네트워크 상태를 확인하고 다시 시도해 주세요.'),
+      { code: 'TIMEOUT' }
+    );
+  }
+  throw Object.assign(
+    new Error('현재 온라인 신청 서버 연결을 점검하고 있어요. 잠시 후 다시 시도하시거나 담당 부서 전화로 바로 신청해 주세요.'),
+    { code: 'ENDPOINT_UNAVAILABLE', cause: lastErr }
+  );
 }
 
 /** 캐시 수동 비우기 */

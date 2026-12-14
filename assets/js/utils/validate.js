@@ -1,7 +1,7 @@
 /**
  * validate.js — 프로그램 신청서 입력 검증
  */
-import { digits, parseYMD, ageOn, todayKST } from './format.js';
+import { digits, cleanPhoneDigits, parseYMD, ageOn, todayKST } from './format.js';
 
 /** 8자리 생년월일('19850315' 또는 '1985-03-15') → 'YYYY-MM-DD' 또는 null */
 export function normalizeBirthDate(raw) {
@@ -15,9 +15,9 @@ export function normalizeBirthDate(raw) {
   return ymd;
 }
 
-/** 전화번호 유효성 (휴대폰 010/011/016~019, 지역번호 02/031~064, 070 등) */
+/** 전화번호 유효성 (휴대폰 010/011/016~019, 지역번호 02/031~064, 070 등 · +82 자동완성 호환) */
 export function isValidKoreanPhone(raw) {
-  const d = digits(raw);
+  const d = cleanPhoneDigits(raw);
   if (/^01[016789]\d{7,8}$/.test(d)) return true;
   if (/^02\d{7,8}$/.test(d)) return true;
   if (/^0[3-6][1-5]\d{7,8}$/.test(d)) return true;

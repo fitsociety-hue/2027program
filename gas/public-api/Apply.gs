@@ -6,9 +6,15 @@ function submitApplication_(body) {
   if (body.hp && String(body.hp).trim() !== '') {
     throw apiError_('VALIDATION', '정상적인 신청 요청이 아닙니다.');
   }
-  var t0 = Number(body.t0 || 0);
-  if (t0 && (Date.now() - t0) < 3000) {
-    throw apiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+  if (body.elapsedMs !== undefined) {
+    if (Number(body.elapsedMs) < 1200) {
+      throw apiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
+  } else {
+    var t0 = Number(body.t0 || 0);
+    if (t0 && t0 <= Date.now() && (Date.now() - t0) < 1500) {
+      throw apiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
   }
 
   var p = body.payload || {};

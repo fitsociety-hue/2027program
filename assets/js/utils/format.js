@@ -77,9 +77,21 @@ export function digits(s) {
   return String(s == null ? '' : s).replace(/\D/g, '');
 }
 
-/** 전화번호 하이픈 (입력 중에도 사용) */
+/** 스마트폰 자동완성(+82 10-1234-5678 등 국제번호 표기)을 국내 번호(010...)로 안전하게 정규화 */
+export function cleanPhoneDigits(input) {
+  const raw = String(input == null ? '' : input).trim();
+  let d = digits(raw);
+  if (raw.startsWith('+82') && d.startsWith('82')) {
+    d = '0' + d.slice(2);
+  } else if (d.startsWith('8210') && d.length >= 11) {
+    d = '0' + d.slice(2);
+  }
+  return d.slice(0, 11);
+}
+
+/** 전화번호 하이픈 (입력 중에도 사용 · 모바일 +82 자동완성 완벽 호환) */
 export function formatPhone(input) {
-  const d = digits(input).slice(0, 11);
+  const d = cleanPhoneDigits(input);
   if (!d) return '';
   if (d.startsWith('02')) {
     if (d.length <= 2) return d;

@@ -669,9 +669,11 @@ function openMobileSyncModal() {
             <input id="sync-custom-gas" class="input" placeholder="${esc(CONFIG.ADMIN_URL)}" value="${esc(customGas)}" style="font-size:13px">
           </div>
           <div class="btn-row">
-            <button type="button" class="btn btn--sm" id="sync-copy-gas-code">📋 통합 GAS 코드(v3.3) 원클릭 복사</button>
+            <button type="button" class="btn btn--sm" id="sync-copy-gas-code">📋 통합 GAS 코드(v3.4) 원클릭 복사</button>
+            <button type="button" class="btn btn--sm" id="sync-test-apply-btn">🧪 신청 서버(doPost) 진단</button>
             <button type="button" class="btn btn--primary btn--sm" id="sync-gas-btn">🔄 연동 확인 및 PC·모바일 즉시 동기화</button>
           </div>
+          <div id="sync-diag-out" style="margin-top:8px;font-size:13px;font-weight:600"></div>
         </div>
 
         <div style="padding:14px;border:1px solid var(--gray-200);background:var(--gray-50);border-radius:12px;margin-bottom:12px">
@@ -704,10 +706,43 @@ function openMobileSyncModal() {
       const code = await res.text();
       await navigator.clipboard.writeText(code);
       btn.textContent = '✅ 복사 완료! GAS Code.gs에 붙여넣으세요';
-      toast('통합 GAS 코드(v3.3) 전체가 클립보드에 복사되었습니다!');
+      toast('통합 GAS 코드(v3.4) 전체가 클립보드에 복사되었습니다!');
     } catch (err) {
       toast(err.message || '클립보드 복사에 실패했습니다.', true);
-      btn.textContent = '📋 통합 GAS 코드(v3.3) 원클릭 복사';
+      btn.textContent = '📋 통합 GAS 코드(v3.4) 원클릭 복사';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('sync-test-apply-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const out = document.getElementById('sync-diag-out');
+    const customInput = document.getElementById('sync-custom-gas').value.trim();
+    setCustomGasUrl(customInput);
+    const targetUrl = getActiveAdminUrl();
+    btn.disabled = true;
+    out.style.color = 'var(--blue-700)';
+    out.textContent = '진단 중… 온라인 신청 서버(doPost) 응답을 확인하고 있습니다.';
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'apply', hp: '', elapsedMs: 5000, payload: { programId: '' } }),
+      });
+      const txt = await res.text();
+      const json = JSON.parse(txt);
+      if (json && typeof json.ok === 'boolean') {
+        state.cloudOnline = true;
+        out.style.color = 'var(--success-600)';
+        out.textContent = '🟢 정상 작동 중! PC와 모바일 온라인 신청서 발송(doPost)이 완벽히 연결되어 있습니다.';
+      } else {
+        throw new Error('non-json');
+      }
+    } catch {
+      out.style.color = 'var(--danger-600)';
+      out.textContent = '🔴 아직 해당 URL에 doPost가 배포되지 않았습니다. GAS에서 [배포 → 배포 관리 → 수정(연필) → 버전: 새 버전 → 배포]를 클릭해 주세요. ([새 배포]로 새 URL을 만드셨다면 위 URL 칸에 새 주소를 붙여넣어 주세요.)';
     } finally {
       btn.disabled = false;
     }
@@ -1125,6 +1160,7 @@ function renderShell() {
   const nav = [
     { id: 'dashboard', label: '📊 대시보드' },
     { id: 'programs', label: '📋 프로그램 관리' },
+    { id: 'apps', label: '📩 신청 관리' },
     { id: 'csv', label: '📥 CSV 일괄 등록' },
     { id: 'profile', label: '👤 내 정보 · 비밀번호' },
   ];
@@ -1135,7 +1171,7 @@ function renderShell() {
       <aside class="sidebar">
         <div class="sidebar__brand">
           <span>강동어울림 관리 콘솔</span>
-          <span style="font-size:11px;font-weight:500;opacity:.75">v3.3</span>
+          <span style="font-size:11px;font-weight:500;opacity:.75">v3.4</span>
         </div>
         <div class="sidebar__user">
           <strong>${esc(u.name || u.email)}</strong> (${esc(u.position || '직원')})<br>
@@ -1171,6 +1207,7 @@ function renderShell() {
   });
 
   if (state.page === 'programs') renderProgramsView(isSuper, isTeamAdmin);
+  else if (state.page === 'apps') renderApplicationsView(isSuper);
   else if (state.page === 'csv') renderCsvView();
   else if (state.page === 'profile') renderProfileView();
   else if (state.page === 'staff' && isSuper) renderStaffView();
@@ -2176,6 +2213,185 @@ function renderStaffView() {
       renderStaffView();
     });
   });
+}
+
+/* ==================== 6. 온라인 신청 관리 ==================== */
+const APP_STATUS_LABELS = {
+  NEW: '신규 접수',
+  CHECKING: '확인중',
+  CONTACTED: '연락완료',
+  CONFIRMED: '안내완료',
+  WAITLIST: '대기',
+  REJECTED: '종료(반려)',
+  CANCELED: '신청취소',
+};
+
+async function renderApplicationsView(isSuper) {
+  const view = document.getElementById('view');
+  const pendingCnt = countLocalPending();
+  const syncBannerHtml = state.cloudOnline
+    ? `<div style="margin-bottom:14px;padding:11px 16px;border-radius:12px;background:var(--success-50);border:1px solid #BFE3CF;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">
+        <span style="color:var(--success-600);font-weight:700">🟢 실시간 클라우드 통합 운영 중 — PC·모바일 신청서가 실시간으로 이곳에 접수됩니다.</span>
+        <button type="button" class="btn btn--sm" id="banner-sync-btn" style="min-height:28px">동기화 설정</button>
+      </div>`
+    : `<div style="margin-bottom:14px;padding:12px 16px;border-radius:12px;background:var(--warning-50);border:1px solid #F5D9A8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px">
+        <span style="color:var(--warning-700);font-weight:700">⚠️ 온라인 신청서 수신을 위해 GAS 웹앱(v3.4) 새 버전 배포가 필요합니다${pendingCnt ? ` (미동기화 ${pendingCnt}건)` : ''}.</span>
+        <button type="button" class="btn btn--primary btn--sm" id="banner-sync-btn" style="min-height:30px">⚡ 1분 통합 연동 설정 열기</button>
+      </div>`;
+
+  view.innerHTML = `
+    ${syncBannerHtml}
+    <div class="page-bar">
+      <h1>온라인 참여 희망 신청 관리</h1>
+      <div class="btn-row">
+        <button type="button" class="btn btn--sm" id="app-refresh-btn">🔄 새로고침</button>
+        ${isSuper ? '<button type="button" class="btn btn--sm" id="app-export-btn">📤 신청 내역 CSV 내보내기</button>' : ''}
+      </div>
+    </div>
+    <div class="card">
+      <div class="btn-row" style="margin-bottom:12px">
+        <select class="select" id="app-status-filter" style="max-width:170px">
+          <option value="">전체 상태</option>
+          <option value="PENDING_ONLY">미처리 (신규·확인중)</option>
+          <option value="NEW">신규 접수</option>
+          <option value="CHECKING">확인중</option>
+          <option value="CONTACTED">연락완료</option>
+          <option value="CONFIRMED">안내완료</option>
+          <option value="WAITLIST">대기</option>
+        </select>
+        ${isSuper ? `<select class="select" id="app-team-filter" style="max-width:170px"><option value="">전체 사업팀</option>${TEAM_NAMES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>` : ''}
+        <input class="input" id="app-q-filter" type="search" placeholder="접수번호·프로그램명·신청자 검색" style="max-width:260px">
+      </div>
+      <div id="app-list-box" class="table-wrap"><p style="color:var(--gray-600)">신청 내역을 불러오고 있어요…</p></div>
+    </div>
+  `;
+  document.getElementById('banner-sync-btn')?.addEventListener('click', openMobileSyncModal);
+
+  let allApps = [];
+  async function loadApps() {
+    const box = document.getElementById('app-list-box');
+    await ensureCloudTokenIfPossible();
+    if (!state.cloudOnline || !state.cloudToken) {
+      const ok = await checkCloudUnifiedStatus();
+      if (!ok || !state.cloudToken) {
+        box.innerHTML = '<div style="padding:20px;background:var(--warning-50);border-radius:10px;color:var(--warning-700);font-weight:600">구글 시트 실시간 연동(GAS v3.4 배포)을 완료하시면 모바일·PC에서 제출된 신청 내역이 이곳에 실시간으로 표시됩니다.</div>';
+        return;
+      }
+    }
+    try {
+      const status = document.getElementById('app-status-filter').value;
+      const team = document.getElementById('app-team-filter')?.value || '';
+      const q = document.getElementById('app-q-filter').value.trim();
+      const res = await tryCloudRpc('listApplications', [{ status, team, q }], 8000);
+      allApps = Array.isArray(res) ? res : [];
+      if (!allApps.length) {
+        box.innerHTML = '<p style="padding:20px 0;text-align:center;color:var(--gray-600)">접수된 온라인 신청 내역이 아직 없습니다.</p>';
+        return;
+      }
+      box.innerHTML = `
+        <table>
+          <thead><tr><th>접수번호</th><th>접수일시</th><th>프로그램명</th><th>사업팀</th><th>신청자</th><th>연락처</th><th>처리상태</th><th>상세</th></tr></thead>
+          <tbody>
+            ${allApps.map(a => `
+              <tr>
+                <td><strong>${esc(a.appId)}</strong></td>
+                <td>${esc(String(a.createdAt || '').slice(0, 16).replace('T', ' '))}</td>
+                <td><strong>${esc(a.programName)}</strong></td>
+                <td>${esc(a.team)}</td>
+                <td>${esc(a.nameMasked)}</td>
+                <td>${esc(a.phoneMasked)}</td>
+                <td>${esc(APP_STATUS_LABELS[a.status] || a.status)}</td>
+                <td><button type="button" class="btn btn--sm" data-open-app="${esc(a.appId)}">상세·처리</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+      box.querySelectorAll('[data-open-app]').forEach(btn => {
+        btn.addEventListener('click', () => openApplicationModal(btn.dataset.openApp, loadApps));
+      });
+    } catch (err) {
+      box.innerHTML = `<p style="color:var(--danger-600);font-weight:600">신청 내역 조회 실패: ${esc(err.message)}</p>`;
+    }
+  }
+
+  document.getElementById('app-refresh-btn').addEventListener('click', loadApps);
+  document.getElementById('app-status-filter').addEventListener('change', loadApps);
+  document.getElementById('app-team-filter')?.addEventListener('change', loadApps);
+  document.getElementById('app-q-filter').addEventListener('input', loadApps);
+  document.getElementById('app-export-btn')?.addEventListener('click', async () => {
+    try {
+      const csv = await tryCloudRpc('exportApplications', [{}], 10000);
+      if (csv) downloadCsvFile('강동어울림_온라인신청내역.csv', csv.replace(/^\uFEFF/, ''));
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  await loadApps();
+}
+
+async function openApplicationModal(appId, onUpdated) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+  try {
+    const a = await tryCloudRpc('getApplication', [appId], 6000);
+    if (!a) return;
+    const regMap = { Y: '등록 이용인', N: '미등록(초기상담 필요)', U: '잘 모름' };
+    const disText = a.hasDisability === 'Y' ? `있음 (${a.disabilityType || '-'})` : (a.hasDisability === 'N' ? '없음' : '미응답');
+    root.innerHTML = `
+      <div class="modal-bg" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
+        <div class="modal" style="max-width:620px">
+          <div class="page-bar" style="margin-bottom:12px">
+            <h2 id="app-modal-title" style="margin:0;font-size:20px">📩 신청 상세 · ${esc(a.appId)}</h2>
+            <button type="button" class="btn btn--sm" id="app-modal-close">닫기 ✕</button>
+          </div>
+          <div style="display:grid;gap:8px;padding:14px;background:var(--gray-50);border-radius:12px;margin-bottom:14px;font-size:14px;line-height:1.6">
+            <div><strong>신청 프로그램:</strong> ${esc(a.programName)} (${esc(a.team)})</div>
+            <div><strong>참여자 이름:</strong> ${esc(a.name)} · <strong>생년월일:</strong> ${esc(a.birthDate || '-')}</div>
+            <div><strong>연락처:</strong> <a href="tel:${esc(String(a.phone || '').replace(/\D/g, ''))}" style="color:var(--blue-700);font-weight:700">${esc(a.phone)}</a></div>
+            <div><strong>복지관 등록:</strong> ${esc(regMap[a.registered] || a.registered)} · <strong>장애 정보:</strong> ${esc(disText)}</div>
+            ${a.guardianName ? `<div><strong>보호자:</strong> ${esc(a.guardianName)} (${esc(a.guardianRelation)}) · ${esc(a.guardianPhone)}</div>` : ''}
+            <div><strong>문의 내용:</strong> ${esc(a.inquiry || '(없음)')}</div>
+          </div>
+          <form id="app-update-form">
+            <div class="field">
+              <label for="au-status">처리 상태</label>
+              <select id="au-status" class="select">
+                ${Object.entries(APP_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}"${a.status === k ? ' selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="au-memo">담당자 상담 메모</label>
+              <textarea id="au-memo" class="textarea">${esc(a.staffMemo || '')}</textarea>
+            </div>
+            <div class="btn-row" style="justify-content:flex-end">
+              <button type="button" class="btn" id="app-modal-cancel">취소</button>
+              <button type="submit" class="btn btn--primary">상태 · 메모 저장</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    const close = () => { root.innerHTML = ''; };
+    document.getElementById('app-modal-close').addEventListener('click', close);
+    document.getElementById('app-modal-cancel').addEventListener('click', close);
+    document.getElementById('app-update-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const status = document.getElementById('au-status').value;
+        const staffMemo = document.getElementById('au-memo').value.trim();
+        await tryCloudRpc('updateApplication', [appId, { status, staffMemo }], 6000);
+        toast('신청 처리 상태를 저장했어요.');
+        close();
+        if (onUpdated) onUpdated();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  } catch (err) {
+    toast(err.message, true);
+  }
 }
 
 /* ==================== 초기화 ==================== */

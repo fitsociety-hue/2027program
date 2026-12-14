@@ -9,7 +9,7 @@ import { initChrome } from '../components/a11y-toolbar.js';
 import { renderStepper } from '../components/stepper.js';
 import { showToast } from '../components/toast.js';
 import { escapeHtml, safeKoreanHtml } from '../utils/korean.js';
-import { digits, formatPhone, fmtFull, ageOn, telHref } from '../utils/format.js';
+import { digits, cleanPhoneDigits, formatPhone, fmtFull, ageOn, telHref } from '../utils/format.js';
 import { normalizeBirthDate, isUnder14, validateStep, validateAll } from '../utils/validate.js';
 
 const enteredAt = Date.now();
@@ -17,6 +17,7 @@ let meta = null;
 let program = null;
 let step = 0; // 0, 1, 2, 3, 4, 5(완료)
 let submitting = false;
+let submitError = null;
 let receipt = null;
 
 const formData = {
@@ -228,7 +229,7 @@ function renderStep(errors = {}) {
 
       <div class="field" id="field-birthDate">
         <label class="field__label" for="input-birthDate">참여자 생년월일 8자리 <span class="req-text">필수</span></label>
-        <input id="input-birthDate" class="input" type="text" inputmode="numeric" maxlength="8"
+        <input id="input-birthDate" class="input" type="text" inputmode="numeric" maxlength="10"
                placeholder="예: 19850315" value="${escapeHtml(digits(formData.birthDate))}"
                aria-invalid="${errors.birthDate ? 'true' : 'false'}"
                aria-describedby="birth-preview${errors.birthDate ? ' err-birthDate' : ''}">
@@ -435,10 +436,22 @@ function renderStep(errors = {}) {
         </div>
       </div>
 
+      ${submitError ? `
+        <div class="error-summary" role="alert" tabindex="-1" id="submit-error-box">
+          <div>${escapeHtml(submitError.message)}</div>
+          <div class="btn-row" style="margin-top:var(--space-2)">
+            <a class="btn btn--tel btn--sm" href="${telHref(phone)}">
+              <svg aria-hidden="true"><use href="assets/img/icons.svg#i-phone"></use></svg>
+              ${escapeHtml(program.teamName || '담당 부서')} (${escapeHtml(phone)}) 전화 신청
+            </a>
+          </div>
+        </div>
+      ` : ''}
+
       <div class="apply-nav">
         <button type="button" class="btn btn--secondary" id="btn-prev" ${submitting ? 'disabled' : ''}>이전</button>
         <button type="button" class="btn btn--primary btn--lg${submitting ? ' is-loading' : ''}" id="btn-submit" ${submitting ? 'disabled' : ''}>
-          ${submitting ? '<span class="spinner" aria-hidden="true"></span> 보내는 중이에요…' : '신청하기'}
+          ${submitting ? '<span class="spinner" aria-hidden="true"></span> 보내는 중이에요…' : (submitError ? '다시 신청하기' : '신청하기')}
         </button>
       </div>
     `;
@@ -527,7 +540,7 @@ function bindStep2() {
   phoneEl.addEventListener('input', () => {
     const formatted = formatPhone(phoneEl.value);
     phoneEl.value = formatted;
-    formData.phone = digits(formatted);
+    formData.phone = cleanPhoneDigits(formatted);
     saveDraft();
   });
   birthEl.addEventListener('input', () => {
@@ -564,13 +577,27 @@ function bindStep2() {
   gPhone.addEventListener('input', () => {
     const formatted = formatPhone(gPhone.value);
     gPhone.value = formatted;
-    formData.guardianPhone = digits(formatted);
+    formData.guardianPhone = cleanPhoneDigits(formatted);
     saveDraft();
   });
   gRel.addEventListener('change', () => { formData.guardianRelation = gRel.value; saveDraft(); });
 
-  document.getElementById('btn-prev').addEventListener('click', () => { step = 1; renderStep(); focusHeading(); });
+  const syncStep2FromDom = () => {
+    formData.name = nameEl.value;
+    formData.phone = cleanPhoneDigits(phoneEl.value);
+    formData.birthDate = digits(birthEl.value).slice(0, 8);
+    const checkedDis = document.querySelector('input[name="hasDisability"]:checked');
+    if (checkedDis) formData.hasDisability = checkedDis.value;
+    if (formData.hasDisability === 'Y') formData.disabilityType = disSelect.value;
+    formData.guardianName = gName.value;
+    formData.guardianPhone = cleanPhoneDigits(gPhone.value);
+    formData.guardianRelation = gRel.value;
+    saveDraft();
+  };
+
+  document.getElementById('btn-prev').addEventListener('click', () => { syncStep2FromDom(); step = 1; renderStep(); focusHeading(); });
   document.getElementById('btn-next').addEventListener('click', () => {
+    syncStep2FromDom();
     const errors = validateStep(2, formData);
     if (Object.keys(errors).length) { renderStep(errors); focusFirstError(errors); return; }
     step = 3; renderStep(); focusHeading();
@@ -595,10 +622,21 @@ function bindStep3() {
   if (chkGuard) chkGuard.addEventListener('change', () => { formData.consentGuardian = chkGuard.checked; saveDraft(); });
   if (hpEl) hpEl.addEventListener('input', () => { formData.hp = hpEl.value; });
 
-  document.getElementById('btn-prev').addEventListener('click', () => { step = 2; renderStep(); focusHeading(); });
+  const syncStep3FromDom = () => {
+    formData.inquiry = inq.value;
+    formData.consentPrivacy = chkPriv.checked;
+    if (chkSens) formData.consentSensitive = chkSens.checked;
+    if (chkGuard) formData.consentGuardian = chkGuard.checked;
+    if (hpEl) formData.hp = hpEl.value;
+    saveDraft();
+  };
+
+  document.getElementById('btn-prev').addEventListener('click', () => { syncStep3FromDom(); step = 2; renderStep(); focusHeading(); });
   document.getElementById('btn-next').addEventListener('click', () => {
+    syncStep3FromDom();
     const errors = validateStep(3, formData);
     if (Object.keys(errors).length) { renderStep(errors); focusFirstError(errors); return; }
+    submitError = null;
     step = 4; renderStep(); focusHeading();
   });
 }
@@ -617,45 +655,58 @@ function bindStep4() {
 
 async function handleSubmit() {
   if (submitting) return;
-  const errors = validateAll(formData);
-  if (Object.keys(errors).length) {
-    showToast('입력 내용을 다시 확인해 주세요.', 'error');
-    return;
-  }
+  const s1Err = validateStep(1, formData);
+  if (Object.keys(s1Err).length) { step = 1; renderStep(s1Err); focusFirstError(s1Err); return; }
+  const s2Err = validateStep(2, formData);
+  if (Object.keys(s2Err).length) { step = 2; renderStep(s2Err); focusFirstError(s2Err); return; }
+  const s3Err = validateStep(3, formData);
+  if (Object.keys(s3Err).length) { step = 3; renderStep(s3Err); focusFirstError(s3Err); return; }
 
   submitting = true;
+  submitError = null;
   renderStep();
 
   const birthYMD = normalizeBirthDate(formData.birthDate);
   const under14 = Boolean(birthYMD && isUnder14(birthYMD));
   const payload = {
     programId: program.id,
+    programName: program.name || '',
+    programTeam: program.teamName || program.team || '',
+    programPhone: program.contactPhone || '',
     applicantType: formData.applicantType,
     name: formData.name.trim(),
-    phone: digits(formData.phone),
+    phone: cleanPhoneDigits(formData.phone),
     birthDate: birthYMD,
     hasDisability: formData.hasDisability,
     disabilityType: formData.hasDisability === 'Y' ? formData.disabilityType : '',
     registered: formData.registered,
     inquiry: formData.inquiry.trim(),
     guardianName: under14 ? formData.guardianName.trim() : '',
-    guardianPhone: under14 ? digits(formData.guardianPhone) : '',
+    guardianPhone: under14 ? cleanPhoneDigits(formData.guardianPhone) : '',
     guardianRelation: under14 ? formData.guardianRelation : '',
     consentPrivacy: formData.consentPrivacy ? 'Y' : 'N',
     consentSensitive: formData.hasDisability === 'Y' ? (formData.consentSensitive ? 'Y' : 'N') : '',
   };
 
   try {
-    receipt = await submitApplication(payload, formData.hp, enteredAt);
+    const elapsedMs = Math.max(0, Date.now() - enteredAt);
+    receipt = await submitApplication(payload, formData.hp, elapsedMs);
     clearDraft();
     submitting = false;
+    submitError = null;
     step = 5;
     renderStep();
     focusHeading();
   } catch (err) {
     submitting = false;
-    renderStep();
     const msg = (err && err.message) || '신청서를 보내지 못했어요. 잠시 후 다시 시도하거나 전화로 문의해 주세요.';
+    submitError = { message: msg, code: (err && err.code) || 'ERROR' };
+    renderStep();
+    const errBox = document.getElementById('submit-error-box');
+    if (errBox) {
+      errBox.focus();
+      errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     showToast(msg, 'error');
   }
 }

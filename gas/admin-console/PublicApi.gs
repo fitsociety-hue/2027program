@@ -342,15 +342,24 @@ function pubSubmitApplication_(body) {
   if (body.hp && String(body.hp).trim() !== '') {
     throw pubApiError_('VALIDATION', '정상적인 신청 요청이 아닙니다.');
   }
-  var t0 = Number(body.t0 || 0);
-  if (t0 && (Date.now() - t0) < 3000) {
-    throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+  if (body.elapsedMs !== undefined) {
+    if (Number(body.elapsedMs) < 1200) {
+      throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
+  } else {
+    var t0 = Number(body.t0 || 0);
+    if (t0 && t0 <= Date.now() && (Date.now() - t0) < 1500) {
+      throw pubApiError_('VALIDATION', '잠시 후 다시 신청해 주세요.');
+    }
   }
 
   var p = body.payload || {};
   var programId = String(p.programId || '').trim();
   var name = String(p.name || '').trim();
-  var phone = String(p.phone || '').replace(/\D/g, '');
+  var rawPhone = String(p.phone || '').trim();
+  var phone = rawPhone.replace(/\D/g, '');
+  if (rawPhone.indexOf('+82') === 0 && phone.indexOf('82') === 0) phone = '0' + phone.slice(2);
+  else if (phone.indexOf('8210') === 0 && phone.length >= 11) phone = '0' + phone.slice(2);
   var birthDate = fmtDateVal_(p.birthDate);
   var hasDisability = String(p.hasDisability || '').trim().toUpperCase();
   var disabilityType = String(p.disabilityType || '').trim();
@@ -358,7 +367,10 @@ function pubSubmitApplication_(body) {
   var applicantType = String(p.applicantType || 'SELF').trim().toUpperCase();
   var inquiry = String(p.inquiry || '').trim().slice(0, 500);
   var guardianName = String(p.guardianName || '').trim();
-  var guardianPhone = String(p.guardianPhone || '').replace(/\D/g, '');
+  var rawGPhone = String(p.guardianPhone || '').trim();
+  var guardianPhone = rawGPhone.replace(/\D/g, '');
+  if (rawGPhone.indexOf('+82') === 0 && guardianPhone.indexOf('82') === 0) guardianPhone = '0' + guardianPhone.slice(2);
+  else if (guardianPhone.indexOf('8210') === 0 && guardianPhone.length >= 11) guardianPhone = '0' + guardianPhone.slice(2);
   var guardianRelation = String(p.guardianRelation || '').trim();
   var consentPrivacy = String(p.consentPrivacy || '').trim().toUpperCase();
   var consentSensitive = String(p.consentSensitive || '').trim().toUpperCase();
@@ -397,9 +409,31 @@ function pubSubmitApplication_(body) {
   if (String(settings.APPLY_OPEN || 'Y').toUpperCase() === 'N') {
     throw pubApiError_('CLOSED', '현재 온라인 신청을 잠시 중단하고 있어요. 전화로 문의해 주세요.');
   }
-  var prog = pubGetProgram_(programId);
-  if (!prog.canApply) {
-    throw pubApiError_('CLOSED', prog.applyBlockedReason || '현재 신청할 수 없는 프로그램이에요.');
+  var prog = null;
+  try {
+    prog = pubGetProgram_(programId);
+  } catch (e) {
+    prog = null;
+  }
+  if (prog) {
+    if (!prog.canApply) {
+      throw pubApiError_('CLOSED', prog.applyBlockedReason || '현재 신청할 수 없는 프로그램이에요.');
+    }
+  } else {
+    var sheetProgRows = readSheetObjects_(ss, 'Programs').filter(function (r) {
+      return String(r.status || '') !== 'DELETED' && String(r.name || '').trim() !== '';
+    });
+    if (sheetProgRows.length > 0) {
+      throw pubApiError_('NOT_FOUND', '프로그램을 찾을 수 없습니다.');
+    }
+    prog = {
+      id: programId,
+      name: String(p.programName || programId).trim().slice(0, 100),
+      team: String(p.programTeam || '강동어울림복지관').trim().slice(0, 40),
+      teamName: String(p.programTeam || '강동어울림복지관').trim().slice(0, 40),
+      contactPhone: String(p.programPhone || settings.ORG_PHONE || '02-478-0741').trim().slice(0, 30),
+      canApply: true,
+    };
   }
 
   var cache = CacheService.getScriptCache();
@@ -426,7 +460,12 @@ function pubSubmitApplication_(body) {
 
   try {
     var sh = ss.getSheetByName('Applications');
+    if (!sh || sh.getLastRow() === 0) {
+      setupSheetsOn_(ss);
+      sh = ss.getSheetByName('Applications');
+    }
     if (!sh) throw pubApiError_('SERVER', '신청 저장소를 찾을 수 없습니다.');
+    ensureSheetCols_(sh, 26);
 
     var prefix = 'A' + today.slice(2, 4) + '-' + today.slice(5, 7) + today.slice(8, 10) + '-';
     var lastRow = sh.getLastRow();

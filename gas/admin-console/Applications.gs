@@ -1,6 +1,14 @@
 /**
  * Applications.gs — 신청 목록(마스킹) · 상세(열람 로그 기록) · 상태 변경(챗 스레드 알림) · 내보내기
  */
+function canAccessApplication_(u, a) {
+  if (u.role === 'SUPER_ADMIN') return true;
+  if (String(a.assignee || '').toLowerCase().trim() === u.email) return true;
+  var aTeam = String(a.team || '').trim();
+  if (u.team && aTeam === u.team) return true;
+  return false;
+}
+
 function listApplications(filter) {
   var u = requireRole_('STAFF');
   var ss = getSS_();
@@ -8,7 +16,7 @@ function listApplications(filter) {
   var f = filter || {};
 
   return rows.filter(function (a) {
-    if (u.role !== 'SUPER_ADMIN' && String(a.team || '').trim() !== u.team) return false;
+    if (!canAccessApplication_(u, a)) return false;
     if (f.team && String(a.team || '').trim() !== f.team) return false;
     if (f.status === 'PENDING_ONLY') {
       if (a.status !== 'NEW' && a.status !== 'CHECKING') return false;
@@ -43,7 +51,7 @@ function getApplication(appId) {
   var rows = readSheetObjects_(ss, 'Applications');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].appId || '').trim() === appId) {
-      assertTeamScope_(u, String(rows[i].team || '').trim());
+      if (!canAccessApplication_(u, rows[i])) throw new Error('FORBIDDEN: 소속팀 또는 담당 신청 내역만 열람할 수 있습니다.');
       // 개인정보 열람 감사 로그 기록 (필수)
       logAudit_(u.email, 'VIEW_PII', appId, rows[i].programName);
       var a = rows[i];
@@ -62,7 +70,7 @@ function updateApplication(appId, patch) {
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].appId || '').trim() === appId) {
       var a = rows[i];
-      assertTeamScope_(u, String(a.team || '').trim());
+      if (!canAccessApplication_(u, a)) throw new Error('FORBIDDEN: 소속팀 또는 담당 신청 내역만 변경할 수 있습니다.');
       var now = nowISO_();
       var newStatus = patch.status || a.status;
       var newAssignee = patch.assignee !== undefined ? patch.assignee : (a.assignee || u.email);
